@@ -115,7 +115,7 @@ git push origin main v1.0.1 # the command prints the exact line
 ## Project layout
 
 - `src-www/` — React/TypeScript interface (built into `src-www/dist`)
-- `server/` — server part of the web extension: API, ioBroker access through web's adapter object and integrations (ES modules, no dependencies of its own); `server/src/integrations/` holds the integration profiles of the discovery
+- `server/` — server part of the web extension: API, ioBroker access through web's adapter object and integrations (ES modules, no dependencies of its own); `server/src/integrations/` holds the integration profiles of the discovery, `server/src/relay/` the forwarding from the other web instances to the main one ("all web instances")
 - `lib/web.js` — ioBroker.web extension entry point
 - `io-package.json` — adapter metadata and web-extension configuration
 - `i18n/` — language catalogs, one folder per language (`frontend.json`, `server.json`)
@@ -138,7 +138,7 @@ Older changes are in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
 #### Added
 
-- **All web instances.** HomeApp can be reached through every web instance: choose "all" as web adapter instance and pick the main web instance (default `web.0`). HomeApp runs in the main web instance only, so there is one set of settings, history and alarms, and every notification is sent once. The other web instances forward everything below `/homeapp/` to it, including the live connection and the camera streams. A forwarded request is signed and runs with the rights of the user who signed in at the web instance it came through (see the documentation, "All web instances").
+- **All web instances.** HomeApp can be reached through every web instance: choose "all" as web adapter instance and pick the main web instance (default `web.0`). HomeApp runs in the main web instance only, so there is one set of settings, history and alarms, and every notification is sent once. The other web instances forward everything below `/homeapp/` to it, including the live connection and the camera streams. A forwarded request is signed and runs with the rights of the user who signed in at the web instance it came through (see the documentation, "All web instances"). Only the token-protected endpoints of the kiosk agents and the camera webhooks and the health check pass without the login of the forwarding web instance.
 
 ### 1.5.1 (2026-12-11)
 

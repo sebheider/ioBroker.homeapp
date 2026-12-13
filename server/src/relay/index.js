@@ -235,10 +235,11 @@ export function createRelayReceiver({ key, basePath, app }) {
   const relayPrefix = `${prefix}/${RELAY_SEGMENT}`;
   return (req, res, next) => {
     const url = req.originalUrl ?? req.url;
+    const pathname = pathnameOf(url);
     const encodedUser = req.headers[RELAY_USER_HEADER];
     const user =
       typeof encodedUser === 'string' &&
-      pathnameOf(url).startsWith(relayPrefix) &&
+      (pathname === relayPrefix || pathname.startsWith(`${relayPrefix}/`)) &&
       verifyRelay(key, req.headers[RELAY_HEADER], { method: req.method, path: url, user: encodedUser })
         ? decodeRelayUser(encodedUser)
         : null;

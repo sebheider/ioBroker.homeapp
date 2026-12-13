@@ -6,6 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { readBody } from '../src/relay/forward.js';
@@ -224,6 +225,11 @@ async function startMain() {
     server,
     (req) => req.url?.startsWith('/homeapp/ws'),
     (req, socket, head) => {
+      if (req.url.includes('token=chunked')) {
+        // a refusal with a chunked body and a cookie
+        socket.end('HTTP/1.1 403 Forbidden\r\nSet-Cookie: a=b\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nnope!\r\n0\r\n\r\n');
+        return;
+      }
       if (!req.url.includes('token=ok')) {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         return socket.destroy();
@@ -291,6 +297,15 @@ test('requests are forwarded signed with the user of the forwarding web instance
     body: JSON.stringify({ id: 'a.b', value: true }),
   });
   assert.deepEqual(await post.json(), { body: { id: 'a.b', value: true }, user: 'system.user.user' });
+
+  // web's parser already decompressed the body: the main web instance must not do it again
+  const gzipped = await fetch(`${base}/homeapp/api/echo`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'content-encoding': 'gzip' },
+    body: gzipSync(JSON.stringify({ packed: true })),
+  });
+  assert.equal(gzipped.status, 200);
+  assert.deepEqual(await gzipped.json(), { body: { packed: true }, user: 'system.user.user' });
 
   const stream = await fetch(`${base}/homeapp/stream`);
   assert.equal(await stream.text(), 'part1;part2');
@@ -384,6 +399,21 @@ test('the main web instance refuses forwarded requests without a valid signature
   const valid = await fetch(url, { headers: { [RELAY_HEADER]: signature, [RELAY_USER_HEADER]: user } });
   assert.equal(valid.status, 200);
   assert.equal((await valid.json()).user, 'system.user.user');
+
+  // only the relay path itself, not every path that starts like it
+  const receiver = createRelayReceiver({ key: KEY, basePath: '/homeapp/', app: () => assert.fail('app called') });
+  const lookalike = '/homeapp/_relayed/api/echo';
+  const res = { writeHead: (status) => (res.status = status), end() {} };
+  receiver(
+    {
+      method: 'GET',
+      url: lookalike,
+      headers: { [RELAY_HEADER]: signRelay(KEY, { method: 'GET', path: lookalike, user }), [RELAY_USER_HEADER]: user },
+    },
+    res,
+    () => assert.fail('next called'),
+  );
+  assert.equal(res.status, 403);
 });
 
 test('a client can not bring its own signature through the forwarding web instance', async (t) => {
@@ -423,6 +453,15 @@ test('the live push WebSocket is piped through to the main web instance', async 
   const [, response] = await once(refused, 'unexpected-response');
   assert.equal(response.statusCode, 401);
   refused.terminate();
+
+  // the body of a refusal is passed on decoded, so its head must not announce chunks; cookies stay there
+  const chunked = await rawRequest(
+    relay.port,
+    'GET /homeapp/ws?token=chunked HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n',
+  );
+  assert.match(chunked, /^HTTP\/1\.1 403 Forbidden\r\n/);
+  assert.doesNotMatch(chunked, /transfer-encoding|set-cookie/i);
+  assert.match(chunked, /\r\n\r\nnope!$/);
 });
 
 test('an unreachable main web instance answers 502 and is looked up again', async (t) => {

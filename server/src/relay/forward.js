@@ -174,6 +174,8 @@ export function forwardRequest(req, res, target, { path, headers = {}, keepBeare
   const outgoing = requestHeaders(req, headers, keepBearer);
   if (body) {
     outgoing['content-length'] = String(body.length);
+    // a parser of web already decompressed it
+    delete outgoing['content-encoding'];
   } else if (req.headers['transfer-encoding'] !== undefined) {
     outgoing['transfer-encoding'] = 'chunked';
   }
@@ -213,15 +215,25 @@ export function forwardRequest(req, res, target, { path, headers = {}, keepBeare
 }
 
 /**
- * The status line and headers of an HTTP answer, written to a raw socket.
+ * The status line and headers of an HTTP answer, written to a raw socket. Cookies of the main web instance
+ * are left out (see forwardRequest). An answer that is not the switch to WebSocket loses its hop-by-hop
+ * headers (its body is piped decoded) and ends with the connection.
  *
  * @param {import('node:http').IncomingMessage} response
+ * @param {boolean} upgraded whether the main web instance switched protocols (101)
  * @returns {string}
  */
-function rawHead(response) {
+function rawHead(response, upgraded) {
   const lines = [`HTTP/1.1 ${response.statusCode} ${response.statusMessage ?? ''}`];
   for (let i = 0; i + 1 < response.rawHeaders.length; i += 2) {
+    const name = response.rawHeaders[i].toLowerCase();
+    if (name === 'set-cookie' || (!upgraded && HOP_BY_HOP.includes(name))) {
+      continue;
+    }
     lines.push(`${response.rawHeaders[i]}: ${response.rawHeaders[i + 1]}`);
+  }
+  if (!upgraded) {
+    lines.push('Connection: close');
   }
   return `${lines.join('\r\n')}\r\n\r\n`;
 }
@@ -255,10 +267,15 @@ export function forwardUpgrade(req, socket, head, target, { path, onError }) {
       upstreamSocket.destroy();
       socket.destroy();
     };
+    // the browser left while the main web instance answered
+    if (socket.destroyed) {
+      close();
+      return;
+    }
     upstreamSocket.on('error', close);
     upstreamSocket.on('close', close);
     socket.on('close', close);
-    socket.write(rawHead(response));
+    socket.write(rawHead(response, true));
     if (upstreamHead?.length) {
       socket.write(upstreamHead);
     }
@@ -269,7 +286,7 @@ export function forwardUpgrade(req, socket, head, target, { path, onError }) {
     socket.pipe(upstreamSocket);
   });
   upstream.on('response', (response) => {
-    socket.write(rawHead(response));
+    socket.write(rawHead(response, false));
     response.pipe(socket);
   });
   upstream.on('error', (err) => {
