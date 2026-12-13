@@ -45,27 +45,32 @@ function endToEnd(headers) {
 
 /**
  * The headers of a forwarded request: the client's own, the X-Forwarded-* headers and `extra`. Relay
- * headers a client sent itself are dropped. Without `keepCredentials` so are its cookies and its
- * Authorization header: they belong to the login of this web instance and are of no use to the main one.
+ * headers a client sent itself are dropped, and so are its cookies: they belong to the login of this web
+ * instance and are of no use to the main one. Its Authorization header is dropped too, except a bearer token
+ * with `keepBearer` (a kiosk agent sends its token as `Authorization: Bearer …`).
  *
  * @param {ForwardedRequest} req
  * @param {Record<string, string>} extra
- * @param {boolean} keepCredentials whether to pass cookies and the Authorization header on (the public
- *   paths: a kiosk agent sends its token as `Authorization: Bearer …`)
+ * @param {boolean} keepBearer whether to pass on an `Authorization: Bearer …` header (the public endpoints)
  * @returns {Record<string, string|string[]|undefined>}
  */
-function requestHeaders(req, extra, keepCredentials) {
+function requestHeaders(req, extra, keepBearer) {
   const headers = endToEnd(req.headers);
-  if (!keepCredentials) {
-    delete headers.cookie;
+  delete headers.cookie;
+  if (!keepBearer || !/^Bearer\s/i.test(String(headers.authorization ?? ''))) {
     delete headers.authorization;
   }
   delete headers[RELAY_HEADER];
   delete headers[RELAY_USER_HEADER];
-  const remote = req.socket?.remoteAddress;
-  headers['x-forwarded-for'] = [req.headers['x-forwarded-for'], remote].filter(Boolean).join(', ');
+  const forwardedFor = [req.headers['x-forwarded-for'], req.socket?.remoteAddress].filter(Boolean).join(', ');
+  if (forwardedFor) {
+    headers['x-forwarded-for'] = forwardedFor;
+  }
   headers['x-forwarded-proto'] ??= /** @type {import('node:tls').TLSSocket} */ (req.socket)?.encrypted ? 'https' : 'http';
-  headers['x-forwarded-host'] ??= req.headers.host;
+  // a request may come without Host (HTTP/1.0, or a WebSocket upgrade); an undefined header value would throw
+  if (headers['x-forwarded-host'] === undefined && req.headers.host) {
+    headers['x-forwarded-host'] = req.headers.host;
+  }
   return { ...headers, ...extra };
 }
 
@@ -124,6 +129,33 @@ const requestOptions = (target, method, path, headers) => ({
 });
 
 /**
+ * Starts a request to the main web instance.
+ *
+ * @param {RelayTarget} target
+ * @param {string} method
+ * @param {string} path
+ * @param {Record<string, string|string[]|undefined>} headers
+ * @returns {import('node:http').ClientRequest|Error} the error if Node refuses the request (e.g. a header
+ *   value it does not allow); it throws that synchronously, outside of every 'error' listener
+ */
+function startRequest(target, method, path, headers) {
+  const client = target.protocol === 'https:' ? https : http;
+  try {
+    return client.request(requestOptions(target, method, path, headers));
+  } catch (err) {
+    return err instanceof Error ? err : new Error(String(err));
+  }
+}
+
+/**
+ * Answer to a WebSocket upgrade that can not be forwarded.
+ *
+ * @param {string} status status code and text, e.g. `502 Bad Gateway`
+ * @returns {string}
+ */
+const rawStatus = (status) => `HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`;
+
+/**
  * Forwards `req` to `path` of the main web instance and pipes its answer to `res`. Cookies of the main web
  * instance are not passed back: they would replace the session cookie of this web instance in the browser.
  *
@@ -133,20 +165,27 @@ const requestOptions = (target, method, path, headers) => ({
  * @param {object} options
  * @param {string} options.path path with query at the main web instance
  * @param {Record<string, string>} [options.headers] additional headers (the signature)
- * @param {boolean} [options.keepCredentials] pass cookies and the Authorization header on (see requestHeaders)
+ * @param {boolean} [options.keepBearer] pass on an `Authorization: Bearer …` header (see requestHeaders)
  * @param {(err: Error) => void} options.onError called if the main web instance can not be reached (before
  *   anything was answered)
  */
-export function forwardRequest(req, res, target, { path, headers = {}, keepCredentials = false, onError }) {
+export function forwardRequest(req, res, target, { path, headers = {}, keepBearer = false, onError }) {
   const body = readBody(req);
-  const outgoing = requestHeaders(req, headers, keepCredentials);
+  const outgoing = requestHeaders(req, headers, keepBearer);
   if (body) {
     outgoing['content-length'] = String(body.length);
   } else if (req.headers['transfer-encoding'] !== undefined) {
     outgoing['transfer-encoding'] = 'chunked';
   }
-  const client = target.protocol === 'https:' ? https : http;
-  const upstream = client.request(requestOptions(target, req.method ?? 'GET', path, outgoing));
+  const upstream = startRequest(target, req.method ?? 'GET', path, outgoing);
+  if (upstream instanceof Error) {
+    // a request Node can not pass on: the client's fault, not the main web instance's
+    if (!res.headersSent) {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    }
+    res.end('Bad request');
+    return;
+  }
   upstream.on('response', (response) => {
     const answer = endToEnd(response.headers);
     delete answer['set-cookie'];
@@ -204,8 +243,11 @@ export function forwardUpgrade(req, socket, head, target, { path, onError }) {
   const outgoing = requestHeaders(req, {}, false);
   outgoing.connection = 'Upgrade';
   outgoing.upgrade = req.headers.upgrade ?? 'websocket';
-  const client = target.protocol === 'https:' ? https : http;
-  const upstream = client.request(requestOptions(target, req.method ?? 'GET', path, outgoing));
+  const upstream = startRequest(target, req.method ?? 'GET', path, outgoing);
+  if (upstream instanceof Error) {
+    socket.end(rawStatus('400 Bad Request'));
+    return;
+  }
   socket.on('error', () => upstream.destroy());
 
   upstream.on('upgrade', (response, upstreamSocket, upstreamHead) => {
@@ -233,7 +275,7 @@ export function forwardUpgrade(req, socket, head, target, { path, onError }) {
   upstream.on('error', (err) => {
     onError?.(err);
     if (!socket.destroyed) {
-      socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      socket.end(rawStatus('502 Bad Gateway'));
     }
   });
   upstream.end();

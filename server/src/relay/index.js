@@ -11,15 +11,18 @@
  *     answers that path in front of its own login ({@link createRelayReceiver}) and runs the app with the
  *     rights of that user – a web instance without login passes its default user, so it can not do more
  *     there than it could itself.
- *   - The public paths (camera webhook, kiosk agents, health check) go unsigned to the same paths of the
- *     main web instance: they are protected by tokens of their own.
+ *   - The public endpoints (camera webhook, kiosk agents, health check, see {@link isPublicEndpoint}) go
+ *     unsigned to the same paths of the main web instance: they are protected by tokens of their own. Only
+ *     these exact endpoints: everything else below the public paths of web (e.g. GET /api/kiosk, the list of
+ *     the wall displays) goes through the login of the forwarding web instance and then signed, like any
+ *     other request.
  *   - The WebSocket of the live push is piped through; the main web instance issued its ticket.
  *
  * The main web instance is found through its instance object (see target.js) and must be running.
  * Nothing here imports config/paths.js (see signature.js).
  */
 import { forwardRequest, forwardUpgrade } from './forward.js';
-import { RELAY_HEADER, RELAY_USER_HEADER, signRelay, verifyRelay } from './signature.js';
+import { RELAY_HEADER, RELAY_USER_HEADER, decodeRelayUser, encodeRelayUser, signRelay, verifyRelay } from './signature.js';
 import { resolveMainTarget } from './target.js';
 import { interceptUpgrades } from '../util/upgrades.js';
 
@@ -31,12 +34,33 @@ export const RELAY_SEGMENT = '_relay';
 const TARGET_TTL_MS = 30_000;
 
 /**
+ * The endpoints of the public router of the app (app/http.js, kiosk/routes.js) that are forwarded without
+ * the login of the forwarding web instance: method (null: every method) and path below the base path.
+ */
+const PUBLIC_ENDPOINTS = [
+  { method: 'GET', path: /^\/api\/health$/ },
+  { method: null, path: /^\/api\/webhook\/(motion|people)\/[^/]+$/ },
+  { method: 'POST', path: /^\/api\/kiosk\/(report|radar)$/ },
+  { method: 'GET', path: /^\/api\/kiosk\/events$/ },
+];
+
+/**
  * The path of a request URL without its query.
  *
  * @param {string|undefined} url
  * @returns {string}
  */
 const pathnameOf = (url) => String(url ?? '').split('?')[0];
+
+/**
+ * Whether a request is one of the token-protected public endpoints that are forwarded unsigned.
+ *
+ * @param {string|undefined} method HTTP method
+ * @param {string} path path below the base path, without query, e.g. `/api/kiosk/report`
+ * @returns {boolean}
+ */
+export const isPublicEndpoint = (method, path) =>
+  PUBLIC_ENDPOINTS.some((endpoint) => (endpoint.method === null || endpoint.method === method) && endpoint.path.test(path));
 
 /**
  * Answers a request that could not be forwarded with 502: JSON below /api, text otherwise.
@@ -59,7 +83,8 @@ function sendUnreachable(res, url, mainInstance) {
 /**
  * @typedef {object} RelayForwarder
  * @property {import('express').RequestHandler} handler forwards a request that passed web's login (signed)
- * @property {import('express').RequestHandler} publicHandler forwards a request of a public path (unsigned)
+ * @property {import('express').RequestHandler} publicHandler forwards a request of a public endpoint
+ *   (unsigned) and passes every other request on with `next()`
  * @property {() => void} stop stops forwarding the WebSocket upgrades
  */
 
@@ -109,7 +134,7 @@ export function createRelayForwarder({ adapter, mainInstance, basePath, key, use
   /**
    * @param {import('express').Request} req
    * @param {import('express').Response} res
-   * @param {(t: import('./target.js').RelayTarget) => {path: string, headers?: Record<string, string>, keepCredentials?: boolean}} plan
+   * @param {(t: import('./target.js').RelayTarget) => {path: string, headers?: Record<string, string>, keepBearer?: boolean}} plan
    */
   const forward = async (req, res, plan) => {
     const url = req.originalUrl ?? req.url;
@@ -129,20 +154,45 @@ export function createRelayForwarder({ adapter, mainInstance, basePath, key, use
       },
     });
   };
+  /**
+   * Runs {@link forward} so that nothing it throws escapes as an unhandled rejection (that would end web).
+   *
+   * @param {import('express').Request} req
+   * @param {import('express').Response} res
+   * @param {Parameters<typeof forward>[2]} plan
+   */
+  const forwardSafely = (req, res, plan) =>
+    forward(req, res, plan).catch((err) => {
+      adapter.log.warn(`HomeApp: a request could not be forwarded to ${mainInstance}: ${err?.message ?? err}`);
+      if (res.headersSent) {
+        res.destroy();
+      } else {
+        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end('Request could not be forwarded');
+      }
+    });
 
   const handler = (req, res) =>
-    forward(req, res, () => {
+    forwardSafely(req, res, () => {
       // `/homeapp/api/x?y` -> `/homeapp/_relay/api/x?y`, `/homeapp?y` -> `/homeapp/_relay/?y`
       const rest = (req.originalUrl ?? req.url).slice(prefix.length);
       const path = `${prefix}/${RELAY_SEGMENT}${rest.startsWith('/') ? rest : `/${rest}`}`;
-      const user = userOf(req);
+      const user = encodeRelayUser(userOf(req));
       return {
         path,
         headers: { [RELAY_HEADER]: signRelay(key, { method: req.method, path, user }), [RELAY_USER_HEADER]: user },
       };
     });
 
-  const publicHandler = (req, res) => forward(req, res, () => ({ path: req.originalUrl ?? req.url, keepCredentials: true }));
+  const publicHandler = (req, res, next) => {
+    const url = req.originalUrl ?? req.url;
+    const path = pathnameOf(url);
+    if (!path.startsWith(`${prefix}/`) || !isPublicEndpoint(req.method, path.slice(prefix.length))) {
+      // web's login and then the signed forwarding (handler)
+      return next();
+    }
+    return forwardSafely(req, res, () => ({ path: url, keepBearer: true }));
+  };
 
   const stop = interceptUpgrades(
     server,
@@ -150,13 +200,19 @@ export function createRelayForwarder({ adapter, mainInstance, basePath, key, use
     (req, socket, head) => {
       // until the address is known the connection could fail; without a listener that crashes web
       socket.on('error', () => {});
-      target().then(
-        (resolved) => forwardUpgrade(req, socket, head, resolved, { path: req.url ?? '/', onError: failed }),
-        (err) => {
-          failed(err);
-          socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-        },
-      );
+      target()
+        .then(
+          (resolved) => forwardUpgrade(req, socket, head, resolved, { path: req.url ?? '/', onError: failed }),
+          (err) => {
+            failed(err);
+            socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+          },
+        )
+        // this runs in front of web's login: nothing a client sends may end web with an unhandled rejection
+        .catch((err) => {
+          adapter.log.warn(`HomeApp: a WebSocket could not be forwarded to ${mainInstance}: ${err?.message ?? err}`);
+          socket.destroy();
+        });
     },
   );
 
@@ -179,12 +235,14 @@ export function createRelayReceiver({ key, basePath, app }) {
   const relayPrefix = `${prefix}/${RELAY_SEGMENT}`;
   return (req, res, next) => {
     const url = req.originalUrl ?? req.url;
-    const user = req.headers[RELAY_USER_HEADER];
-    if (
-      !pathnameOf(url).startsWith(relayPrefix) ||
-      typeof user !== 'string' ||
-      !verifyRelay(key, req.headers[RELAY_HEADER], { method: req.method, path: url, user })
-    ) {
+    const encodedUser = req.headers[RELAY_USER_HEADER];
+    const user =
+      typeof encodedUser === 'string' &&
+      pathnameOf(url).startsWith(relayPrefix) &&
+      verifyRelay(key, req.headers[RELAY_HEADER], { method: req.method, path: url, user: encodedUser })
+        ? decodeRelayUser(encodedUser)
+        : null;
+    if (!user) {
       res.writeHead(403, { 'content-type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({ error: 'Forwarded request without a valid signature' }));
       return;

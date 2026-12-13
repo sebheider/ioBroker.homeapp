@@ -18,7 +18,10 @@ import crypto from 'node:crypto';
 
 /** Header with the signature of a forwarded request. */
 export const RELAY_HEADER = 'x-homeapp-relay';
-/** Header with the ioBroker user who signed in at the forwarding web instance, e.g. `system.user.admin`. */
+/**
+ * Header with the ioBroker user who signed in at the forwarding web instance, base64url-encoded (see
+ * {@link encodeRelayUser}): user ids may contain letters that are not allowed in a header.
+ */
 export const RELAY_USER_HEADER = 'x-homeapp-relay-user';
 /** How long a signature is valid, in both directions (the clocks of two hosts may differ a little). */
 export const MAX_AGE_MS = 60_000;
@@ -42,10 +45,32 @@ export function relayKey(secret, namespace) {
 }
 
 /**
+ * The value of the {@link RELAY_USER_HEADER} header for a user.
+ *
+ * @param {string} user the ioBroker user, e.g. `system.user.иван`
+ * @returns {string} base64url
+ */
+export const encodeRelayUser = (user) => Buffer.from(user, 'utf8').toString('base64url');
+
+/**
+ * The user of a {@link RELAY_USER_HEADER} header value.
+ *
+ * @param {unknown} value
+ * @returns {string|null} null if it is not the canonical encoding of a user
+ */
+export function decodeRelayUser(value) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value)) {
+    return null;
+  }
+  const user = Buffer.from(value, 'base64url').toString('utf8');
+  return user && encodeRelayUser(user) === value ? user : null;
+}
+
+/**
  * @typedef {object} RelayRequest
  * @property {string} method HTTP method
  * @property {string} path the path with the query as the main web instance receives it
- * @property {string} user the ioBroker user, e.g. `system.user.admin`
+ * @property {string} user the encoded ioBroker user (the value of the {@link RELAY_USER_HEADER} header)
  */
 
 /**

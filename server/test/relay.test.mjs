@@ -2,16 +2,36 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import http from 'node:http';
 import { createRequire } from 'node:module';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
 import { WebSocket, WebSocketServer } from 'ws';
 import { readBody } from '../src/relay/forward.js';
 import { createRelayForwarder, createRelayReceiver } from '../src/relay/index.js';
-import { MAX_AGE_MS, RELAY_HEADER, RELAY_USER_HEADER, relayKey, signRelay, verifyRelay } from '../src/relay/signature.js';
+import {
+  MAX_AGE_MS,
+  RELAY_HEADER,
+  RELAY_USER_HEADER,
+  decodeRelayUser,
+  encodeRelayUser,
+  relayKey,
+  signRelay,
+  verifyRelay,
+} from '../src/relay/signature.js';
 import { resolveMainTarget } from '../src/relay/target.js';
 import { interceptUpgrades } from '../src/util/upgrades.js';
 
 const require = createRequire(import.meta.url);
+// lib/web.js requires adapter-core, which ends the process without a js-controller next to the repository
+const corePath = require.resolve('@iobroker/adapter-core');
+require.cache[corePath] = {
+  id: corePath,
+  filename: corePath,
+  loaded: true,
+  exports: { getAbsoluteInstanceDataDir: (namespace) => path.join(os.tmpdir(), namespace) },
+};
 const KEY = relayKey('secret-of-the-installation', 'homeapp.0');
 const silentLog = { warn() {}, info() {}, debug() {}, error() {} };
 
@@ -48,6 +68,15 @@ test('a signature expires and must be well-formed', () => {
     assert.equal(verifyRelay(KEY, broken, request, now), false, String(broken));
   }
   assert.equal(verifyRelay(KEY, signature, { ...request, user: '' }, now), false);
+});
+
+test('the user header survives letters outside Latin-1 and must be the canonical encoding', () => {
+  const encoded = encodeRelayUser('system.user.иван');
+  assert.match(encoded, /^[A-Za-z0-9_-]+$/);
+  assert.equal(decodeRelayUser(encoded), 'system.user.иван');
+  for (const broken of [undefined, '', 'system.user.admin', `${encodeRelayUser('a')}=`, 'YR']) {
+    assert.equal(decodeRelayUser(broken), null, String(broken));
+  }
 });
 
 // --- address of the main web instance ------------------------------------------------------------------
@@ -97,6 +126,15 @@ test('resolveMainTarget refuses a missing instance or one without port', async (
   await assert.rejects(resolveMainTarget(noPort, 'web.0'), /no port/);
 });
 
+test('resolveMainTarget does not use the loopback bind address of another host', async () => {
+  for (const bind of ['127.0.0.1', '127.0.1.1', 'localhost', '::1', '[::1]']) {
+    const adapter = adapterWith({ 'system.adapter.web.0': webInstance({ port: 8082, bind }, 'nas') });
+    await assert.rejects(resolveMainTarget(adapter, 'web.0'), /listens only on .*other hosts can not reach/, bind);
+  }
+  const sameHost = adapterWith({ 'system.adapter.web.0': webInstance({ port: 8082, bind: '127.0.0.1' }) });
+  assert.equal((await resolveMainTarget(sameHost, 'web.0')).host, '127.0.0.1');
+});
+
 // --- bodies ---------------------------------------------------------------------------------------------
 
 test('readBody takes what a parser of web already read', () => {
@@ -131,8 +169,27 @@ async function listen(server) {
 }
 
 /**
- * The main web instance: web's public path /homeapp/_relay with the receiver in front of a "login" that
- * refuses everything else, a public health path, and the live push WebSocket at /homeapp/ws.
+ * Sends a raw request (e.g. one without Host header, which fetch can not send) and returns the whole answer.
+ *
+ * @param {number} port
+ * @param {string} request
+ * @returns {Promise<string>}
+ */
+async function rawRequest(port, request) {
+  const socket = net.connect(port, '127.0.0.1');
+  let answer = '';
+  socket.on('data', (chunk) => (answer += chunk));
+  socket.write(request);
+  await once(socket, 'close');
+  return answer;
+}
+
+/** Cookie of a session at the forwarding web instance. */
+const SESSION = 'connect.sid=of-the-forwarder';
+
+/**
+ * The main web instance: web's public path /homeapp/_relay with the receiver and the public endpoints of
+ * the app in front of a "login" that refuses everything else, and the live push WebSocket at /homeapp/ws.
  */
 async function startMain() {
   const app = express();
@@ -142,6 +199,7 @@ async function startMain() {
     res.json({ url: req.url, baseUrl: req.baseUrl, user: req.user, relayHeader: req.headers[RELAY_HEADER] ?? null });
   });
   app.post('/api/echo', (req, res) => res.json({ body: req.body, user: req.user }));
+  app.get('/api/kiosk', (req, res) => res.json({ displays: [], user: req.user }));
   app.get('/stream', (_req, res) => {
     res.writeHead(200, { 'content-type': 'text/plain' });
     res.write('part1;');
@@ -153,7 +211,10 @@ async function startMain() {
   web.use((req, res, next) =>
     req.path === '/homeapp/_relay' || req.path.startsWith('/homeapp/_relay/') ? receiver(req, res, next) : next(),
   );
-  web.get('/homeapp/api/health', (req, res) => res.json({ ok: true, authorization: req.headers.authorization ?? null }));
+  const publicEndpoint = (req, res) =>
+    res.json({ public: true, authorization: req.headers.authorization ?? null, cookie: req.headers.cookie ?? null });
+  web.get('/homeapp/api/health', publicEndpoint);
+  web.post('/homeapp/api/kiosk/report', publicEndpoint);
   web.use((_req, res) => res.status(401).send('login required'));
   const server = http.createServer(web);
 
@@ -175,12 +236,15 @@ async function startMain() {
 }
 
 /**
- * A forwarding web instance: web's body parsers and login (every request is user "user"), the forwarding
- * mounted at /homeapp and the public health path in front of the login.
+ * A forwarding web instance: web's public paths in front of its login, web's body parsers and login, and the
+ * forwarding mounted at /homeapp.
  *
  * @param {() => Promise<import('../src/relay/target.js').RelayTarget>} resolve
+ * @param {object} [options]
+ * @param {(req: http.IncomingMessage) => string|null} [options.login] the user name a request signed in with,
+ *   null: refused with 401 (default: everybody is "user")
  */
-async function startForwarder(resolve) {
+async function startForwarder(resolve, { login = () => 'user' } = {}) {
   const web = express();
   const server = http.createServer(web);
   const forwarder = createRelayForwarder({
@@ -192,11 +256,14 @@ async function startForwarder(resolve) {
     server,
     resolve,
   });
-  web.use('/homeapp/api/health', (req, res) => forwarder.publicHandler(req, res));
+  // the public paths of lib/web.js (publicRoutes)
+  for (const publicPath of ['/homeapp/api/webhook', '/homeapp/api/kiosk', '/homeapp/api/health']) {
+    web.use(publicPath, (req, res, next) => forwarder.publicHandler(req, res, next));
+  }
   web.use(express.json({ verify: (req, _res, buf) => (req.rawBody = buf) }));
-  web.use((req, _res, next) => {
-    req.user = 'user';
-    next();
+  web.use((req, res, next) => {
+    req.user = login(req);
+    return req.user ? next() : res.status(401).send('login required at the forwarding web instance');
   });
   web.use('/homeapp', forwarder.handler);
   const port = await listen(server);
@@ -213,7 +280,7 @@ test('requests are forwarded signed with the user of the forwarding web instance
   });
   const base = `http://127.0.0.1:${relay.port}`;
 
-  const get = await fetch(`${base}/homeapp/api/echo?x=1`, { headers: { cookie: 'connect.sid=of-the-forwarder' } });
+  const get = await fetch(`${base}/homeapp/api/echo?x=1`, { headers: { cookie: SESSION } });
   assert.equal(get.status, 200);
   assert.equal(get.headers.get('set-cookie'), null, 'cookies of the main web instance stay there');
   assert.deepEqual(await get.json(), { url: '/api/echo?x=1', baseUrl: '/homeapp', user: 'system.user.user', relayHeader: null });
@@ -228,25 +295,93 @@ test('requests are forwarded signed with the user of the forwarding web instance
   const stream = await fetch(`${base}/homeapp/stream`);
   assert.equal(await stream.text(), 'part1;part2');
 
-  // the public paths keep the token of the kiosk agent
-  const health = await fetch(`${base}/homeapp/api/health`, { headers: { authorization: 'Bearer kiosk-token' } });
-  assert.deepEqual(await health.json(), { ok: true, authorization: 'Bearer kiosk-token' });
+  // user ids may contain letters that a header can not carry as they are
+  const cyrillic = await startForwarder(async () => ({ protocol: 'http:', host: '127.0.0.1', port: main.port }), {
+    login: () => 'иван',
+  });
+  t.after(() => {
+    cyrillic.forwarder.stop();
+    cyrillic.server.close();
+  });
+  const ivan = await fetch(`http://127.0.0.1:${cyrillic.port}/homeapp/api/echo`);
+  assert.equal(ivan.status, 200);
+  assert.equal((await ivan.json()).user, 'system.user.иван');
+});
+
+test('only the public endpoints skip the login of the forwarding web instance, with a bearer token only', async (t) => {
+  const main = await startMain();
+  const relay = await startForwarder(async () => ({ protocol: 'http:', host: '127.0.0.1', port: main.port }), {
+    login: (req) => (req.headers.cookie === SESSION ? 'user' : null),
+  });
+  t.after(() => {
+    relay.forwarder.stop();
+    relay.server.close();
+    main.server.close();
+  });
+  const base = `http://127.0.0.1:${relay.port}`;
+
+  // a kiosk agent: no login here, its token as bearer; the session cookie of this web instance stays here
+  const report = await fetch(`${base}/homeapp/api/kiosk/report?token=t`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer kiosk-token', cookie: SESSION, 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.deepEqual(await report.json(), { public: true, authorization: 'Bearer kiosk-token', cookie: null });
+  const basic = await fetch(`${base}/homeapp/api/health`, { headers: { authorization: 'Basic dXNlcjpwYXNz' } });
+  assert.deepEqual(await basic.json(), { public: true, authorization: null, cookie: null });
+
+  // everything else below the public paths needs the login here and is then forwarded signed
+  const anonymous = await fetch(`${base}/homeapp/api/kiosk`);
+  assert.equal(anonymous.status, 401);
+  assert.equal(await anonymous.text(), 'login required at the forwarding web instance');
+  const list = await fetch(`${base}/homeapp/api/kiosk`, { headers: { cookie: SESSION } });
+  assert.deepEqual(await list.json(), { displays: [], user: 'system.user.user' });
+  for (const [method, path] of [
+    ['GET', '/homeapp/api/kiosk/report'],
+    ['POST', '/homeapp/api/health'],
+    ['GET', '/homeapp/api/kiosk/events/more'],
+    ['GET', '/homeapp/api/webhook/motion/a/b'],
+    ['GET', '/homeapp/api/webhook/other/a'],
+  ]) {
+    const res = await fetch(`${base}${path}`, { method });
+    assert.equal(res.status, 401, `${method} ${path}`);
+    assert.equal(await res.text(), 'login required at the forwarding web instance', `${method} ${path}`);
+  }
+});
+
+test('requests without Host header neither crash the forwarding web instance nor fail', async (t) => {
+  const main = await startMain();
+  const relay = await startForwarder(async () => ({ protocol: 'http:', host: '127.0.0.1', port: main.port }));
+  t.after(() => {
+    relay.forwarder.stop();
+    relay.server.close();
+    main.server.close();
+  });
+
+  // in front of web's login: an unhandled error here would end the whole web adapter
+  const upgrade = await rawRequest(relay.port, 'GET /homeapp/ws?token=x HTTP/1.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+  assert.match(upgrade, /^HTTP\/1\.1 401/);
+  const old = await rawRequest(relay.port, 'GET /homeapp/api/echo HTTP/1.0\r\n\r\n');
+  assert.match(old, /^HTTP\/1\.1 200/);
+  assert.match(old, /"user":"system\.user\.user"/);
 });
 
 test('the main web instance refuses forwarded requests without a valid signature', async (t) => {
   const main = await startMain();
   t.after(() => main.server.close());
   const url = `http://127.0.0.1:${main.port}/homeapp/_relay/api/echo`;
+  const admin = encodeRelayUser('system.user.admin');
+  const user = encodeRelayUser('system.user.user');
 
-  const unsigned = await fetch(url, { headers: { [RELAY_USER_HEADER]: 'system.user.admin' } });
+  const unsigned = await fetch(url, { headers: { [RELAY_USER_HEADER]: admin } });
   assert.equal(unsigned.status, 403);
 
   // a signature taken from another request does not make the caller an administrator
-  const signature = signRelay(KEY, { method: 'GET', path: '/homeapp/_relay/api/echo', user: 'system.user.user' });
-  const forged = await fetch(url, { headers: { [RELAY_HEADER]: signature, [RELAY_USER_HEADER]: 'system.user.admin' } });
+  const signature = signRelay(KEY, { method: 'GET', path: '/homeapp/_relay/api/echo', user });
+  const forged = await fetch(url, { headers: { [RELAY_HEADER]: signature, [RELAY_USER_HEADER]: admin } });
   assert.equal(forged.status, 403);
 
-  const valid = await fetch(url, { headers: { [RELAY_HEADER]: signature, [RELAY_USER_HEADER]: 'system.user.user' } });
+  const valid = await fetch(url, { headers: { [RELAY_HEADER]: signature, [RELAY_USER_HEADER]: user } });
   assert.equal(valid.status, 200);
   assert.equal((await valid.json()).user, 'system.user.user');
 });
@@ -259,9 +394,10 @@ test('a client can not bring its own signature through the forwarding web instan
     relay.server.close();
     main.server.close();
   });
-  const signature = signRelay(KEY, { method: 'GET', path: '/homeapp/_relay/api/echo', user: 'system.user.admin' });
+  const admin = encodeRelayUser('system.user.admin');
+  const signature = signRelay(KEY, { method: 'GET', path: '/homeapp/_relay/api/echo', user: admin });
   const res = await fetch(`http://127.0.0.1:${relay.port}/homeapp/api/echo`, {
-    headers: { [RELAY_HEADER]: signature, [RELAY_USER_HEADER]: 'system.user.admin' },
+    headers: { [RELAY_HEADER]: signature, [RELAY_USER_HEADER]: admin },
   });
   assert.equal((await res.json()).user, 'system.user.user');
 });
