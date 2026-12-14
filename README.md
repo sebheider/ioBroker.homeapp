@@ -134,6 +134,12 @@ git push origin main v1.0.1 # the command prints the exact line
 
 Older changes are in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
+### **WORK IN PROGRESS**
+
+#### Added
+
+- **RGB lights with a color wheel.** The new device type "RGB light" has a color button on its tile that opens a color wheel with quick swatches; the dialog closes after the choice and the lamp icon shows the chosen color, so the tile stays as small as a plain light. The color can come from hue/saturation (e.g. Hue `*.hue` in degrees and `*.sat`), from separate red/green/blue datapoints (e.g. Hue `*.r`, `*.g`, `*.b`, Shelly RGBW) or from one color text (`#rrggbb`, `rrggbb`, `r,g,b`, `rgb(r,g,b)`). The ranges can be set (e.g. hue 0–65535, RGB 0–100), and an optional white channel is supported. Without an on/off or brightness datapoint, the color itself switches and dims the light. RGB lights count as lights everywhere: on the lights page, in the overview and in "all lights off". In the device editor you choose the color control (hue/saturation, red/green/blue or color text), and only its datapoints are shown. The device discovery creates RGB lights from the standard color roles of Hue, Shelly RGBW and Zigbee, including the color folders of zigbee lamps and the ranges of the objects (e.g. Hue saturation 0–254).
+
 ### 1.6.0 (2026-12-13)
 
 #### Added

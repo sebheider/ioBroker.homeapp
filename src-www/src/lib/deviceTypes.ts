@@ -5,7 +5,14 @@
  * renders one datapoint picker per field); `options` are additional device settings
  * (ranges, units, mode lists). The cards in components/device-cards/ implement the behaviour.
  */
-import type { ChoiceOption, DeviceType } from './types';
+import type { ChoiceOption, Device, DeviceType } from './types';
+import { colorSource } from './color.ts';
+
+/** Shows a datapoint or option only while the option `option` has one of `values` (see isShown). */
+export interface ShowIf {
+  option: string;
+  values: string[];
+}
 
 /** An ioBroker datapoint a device type can use. */
 export interface StateField {
@@ -13,6 +20,7 @@ export interface StateField {
   label: string;
   required?: boolean;
   hint?: string;
+  showIf?: ShowIf;
 }
 
 /** An additional device setting and the input used to edit it. */
@@ -23,6 +31,9 @@ export interface OptionField {
   choices?: ChoiceOption[];
   hint?: string;
   placeholder?: string;
+  showIf?: ShowIf;
+  /** value the editor shows (and saves) while the option is unset, e.g. derived from the datapoints */
+  auto?: (d: Pick<Device, 'states' | 'options'>) => string;
 }
 
 /** Label, default icon, datapoints and options of a device type. */
@@ -64,6 +75,11 @@ export const SENSOR_KINDS: Record<string, SensorKind> = {
   water: { label: 'devices.waterLeakDetector', icon: 'droplets', unit: '', boolean: true, tone: 'alert' },
 };
 
+/** Colour datapoints of an RGB light by its colour control (option `colorMode`, see lib/color.ts). */
+const HSV: ShowIf = { option: 'colorMode', values: ['hsv'] };
+const RGB: ShowIf = { option: 'colorMode', values: ['rgb'] };
+const COMBINED: ShowIf = { option: 'colorMode', values: ['combined'] };
+
 /** All supported device types. */
 export const DEVICE_TYPES: Record<DeviceType, DeviceTypeInfo> = {
   light: {
@@ -76,6 +92,60 @@ export const DEVICE_TYPES: Record<DeviceType, DeviceTypeInfo> = {
     ],
     options: [
       { key: 'brightnessMax', label: 'devices.maximumBrightnessValue', kind: 'number', hint: 'devices.eG100Or254', placeholder: '100' },
+    ],
+  },
+  rgb: {
+    label: 'devices.rgbLight',
+    icon: 'light',
+    fields: [
+      { key: 'power', label: 'devices.onOffLeaveBlankFor' },
+      { key: 'brightness', label: 'devices.brightnessDimmer' },
+      { key: 'hue', label: 'devices.colorHue', hint: 'devices.colorHueHint', showIf: HSV },
+      { key: 'saturation', label: 'devices.colorSaturation', hint: 'devices.colorSaturationHint', showIf: HSV },
+      { key: 'red', label: 'devices.colorRed', hint: 'devices.colorRgbHint', showIf: RGB },
+      { key: 'green', label: 'devices.colorGreen', showIf: RGB },
+      { key: 'blue', label: 'devices.colorBlue', showIf: RGB },
+      { key: 'color', label: 'devices.colorCombined', hint: 'devices.colorCombinedHint', showIf: COMBINED },
+      { key: 'white', label: 'devices.colorWhite', hint: 'devices.colorWhiteHint' },
+    ],
+    options: [
+      {
+        key: 'colorMode',
+        label: 'devices.colorMode',
+        kind: 'select',
+        choices: [
+          { value: 'hsv', label: 'devices.colorModeHsv' },
+          { value: 'rgb', label: 'devices.colorModeRgb' },
+          { value: 'combined', label: 'devices.colorModeCombined' },
+        ],
+        hint: 'devices.colorModeHint',
+        // devices without a choice (older or discovered ones) show the colour source the app uses
+        auto: (d) => colorSource(d) ?? 'hsv',
+      },
+      { key: 'brightnessMax', label: 'devices.maximumBrightnessValue', kind: 'number', hint: 'devices.eG100Or254', placeholder: '100' },
+      { key: 'hueMax', label: 'devices.hueMax', kind: 'number', hint: 'devices.hueMaxHint', placeholder: '360', showIf: HSV },
+      {
+        key: 'saturationMax',
+        label: 'devices.saturationMax',
+        kind: 'number',
+        hint: 'devices.eG100Or254',
+        placeholder: '100',
+        showIf: HSV,
+      },
+      { key: 'rgbMax', label: 'devices.rgbMax', kind: 'number', hint: 'devices.rgbMaxHint', placeholder: '255', showIf: RGB },
+      {
+        key: 'colorFormat',
+        label: 'devices.colorFormat',
+        kind: 'select',
+        choices: [
+          { value: '', label: 'devices.colorFormatAuto' },
+          { value: 'hex', label: 'devices.colorFormatHex' },
+          { value: 'hexPlain', label: 'devices.colorFormatHexPlain' },
+          { value: 'csv', label: 'devices.colorFormatCsv' },
+          { value: 'css', label: 'devices.colorFormatCss' },
+        ],
+        showIf: COMBINED,
+      },
     ],
   },
   switch: {
@@ -239,3 +309,34 @@ export const ENERGY_FIELDS: StateField[] = [
   { key: 'dailyYield', label: 'devices.dailyYieldKwh' },
   { key: 'totalYield', label: 'devices.totalYieldKwh' },
 ];
+
+/** Value of an option as the editor shows it: the stored one, else the derived default (`auto`). */
+export function optionValue(d: Pick<Device, 'states' | 'options'>, o: OptionField): unknown {
+  return d.options[o.key] ?? o.auto?.(d);
+}
+
+/** Whether the editor shows a datapoint or option of a device (see ShowIf). */
+export function isShown(d: Pick<Device, 'type' | 'states' | 'options'>, f: StateField | OptionField): boolean {
+  if (!f.showIf) return true;
+  const option = DEVICE_TYPES[d.type].options.find((o) => o.key === f.showIf!.option);
+  return f.showIf.values.includes(String((option ? optionValue(d, option) : d.options[f.showIf.option]) ?? ''));
+}
+
+/**
+ * The device as the editor saves it: derived options (`auto`) are stored, datapoints and options the
+ * editor hides are dropped, so e.g. an RGB light keeps only the datapoints of its colour control.
+ */
+export function withoutHidden<T extends Pick<Device, 'type' | 'states' | 'options'>>(d: T): T {
+  const info = DEVICE_TYPES[d.type];
+  const options = { ...d.options };
+  for (const o of info.options) if (o.auto && options[o.key] == null) options[o.key] = o.auto(d);
+  const shown = { ...d, options };
+  for (const o of info.options) if (!isShown(shown, o)) delete options[o.key];
+  const states = Object.fromEntries(
+    Object.entries(d.states).filter(([key]) => {
+      const f = info.fields.find((x) => x.key === key);
+      return !f || isShown(shown, f);
+    }),
+  );
+  return { ...d, states, options };
+}

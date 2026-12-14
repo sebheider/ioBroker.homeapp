@@ -1,6 +1,6 @@
 /** Devices, rooms and scenes of the configuration. */
 
-export type DeviceType = 'light' | 'switch' | 'thermostat' | 'blind' | 'sensor' | 'climate' | 'heatpump' | 'mower';
+export type DeviceType = 'light' | 'rgb' | 'switch' | 'thermostat' | 'blind' | 'sensor' | 'climate' | 'heatpump' | 'mower';
 
 /** A configured device. Which `states` / `options` keys are used depends on the type (see lib/deviceTypes.ts). */
 export interface Device {

@@ -119,7 +119,7 @@ HomeApp does not talk to your devices itself; it takes all device data from ioBr
 
 | Function | Data source | What you need |
 | --- | --- | --- |
-| Devices (lights, heating, blinds, switches, sensors, heat pump, air conditioner, lawn mower) | ioBroker adapter | the manufacturer's adapter, e.g. `hue`, `hm-rpc`, `daikin-cloud`, `navimow` |
+| Devices (lights, RGB lights, heating, blinds, switches, sensors, heat pump, air conditioner, lawn mower) | ioBroker adapter | the manufacturer's adapter, e.g. `hue`, `hm-rpc`, `daikin-cloud`, `navimow` |
 | Scenes | ioBroker adapter | the adapters of the switched devices |
 | PV system / energy | ioBroker adapter | the adapter of the inverter or battery, e.g. `e3dc-rscp` |
 | Notifications | ioBroker adapter | the adapters of the monitored datapoints (e.g. window contacts) |
@@ -273,6 +273,7 @@ Further languages can be added to the central language files in the repository �
 
 - **Overview**: time, weather, system status and notices at a glance.
 - **Rooms, lights, climate, energy**: control devices by room or type, history charts.
+- **RGB lights**: the color button on the tile opens a color wheel with swatches; it closes after the choice, and the lamp icon shows the chosen color. The device type "RGB light" reads the color from hue/saturation (e.g. Hue `*.hue` in degrees and `*.sat`), separate red/green/blue datapoints (e.g. Hue `*.r`/`*.g`/`*.b`) or one color text (`#rrggbb`, `rrggbb`, `r,g,b`, `rgb(r,g,b)`). Under “Color control” you choose the kind, then only the matching datapoints are shown. Ranges and format can be set; a white channel is optional. Without an on/off and brightness datapoint, the color itself switches and dims the light.
 - **Scenes**: trigger several actions with one tap.
 - **Custom dashboards**: arrange widgets freely.
 - **Modules**: external modules extend the app, see [MODULES.md](../MODULES.md).

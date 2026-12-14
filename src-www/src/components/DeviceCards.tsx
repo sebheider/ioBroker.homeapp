@@ -1,7 +1,7 @@
 /**
  * Device cards.
  *
- * Every device type of the configuration (light, switch, thermostat, blind, sensor,
+ * Every device type of the configuration (light, RGB light, switch, thermostat, blind, sensor,
  * climate, heat pump, robotic mower) has its own card. A card receives the device definition,
  * subscribes to exactly the datapoints it needs and writes through `store.set()`.
  * `DeviceCard` picks the right card for a device; `DeviceTiles` / `DeviceSection`
@@ -20,12 +20,14 @@ import { HeatPumpCard } from './device-cards/HeatPumpCard';
 import { MowerCard } from './device-cards/MowerCard';
 import { SmallSwitch } from './device-cards/SmallSwitch';
 import { t, useLocale } from '../lib/i18n';
+import { isLightType } from '../lib/color';
 
 /** Renders the card matching the device type. */
 const DeviceCard = memo(function DeviceCard({ device }: { device: Device }) {
   useLocale();
   switch (device.type) {
     case 'light':
+    case 'rgb':
       return <LightCard d={device} />;
     case 'switch':
       return <SwitchCard d={device} />;
@@ -51,7 +53,7 @@ const DeviceCard = memo(function DeviceCard({ device }: { device: Device }) {
  * switch (all other devices keep their full card).
  */
 export function DeviceCardSized({ device, small }: { device: Device; small: boolean }) {
-  return small && (device.type === 'light' || device.type === 'switch') && (device.states.power || device.states.brightness) ? (
+  return small && (isLightType(device.type) || device.type === 'switch') && (device.states.power || device.states.brightness) ? (
     <SmallSwitch d={device} />
   ) : (
     <DeviceCard device={device} />

@@ -43,7 +43,7 @@ let builtinProfiles = null;
 const defaultProfiles = () => (builtinProfiles ??= loadProfiles().profiles);
 
 /** Order of the device types in the result (rooms first, then this order, then the name). */
-const TYPE_ORDER = { light: 0, switch: 1, thermostat: 2, climate: 3, heatpump: 4, blind: 5, sensor: 6, mower: 7 };
+const TYPE_ORDER = { light: 0, rgb: 1, switch: 2, thermostat: 3, climate: 4, heatpump: 5, blind: 6, sensor: 7, mower: 8 };
 
 /**
  * Shared state of one discovery run, handed to every adapter module.
@@ -71,7 +71,7 @@ const TYPE_ORDER = { light: 0, switch: 1, thermostat: 2, climate: 3, heatpump: 4
  * @returns {object|null} the scene, null without lights
  */
 function allLightsOffScene(devices, t) {
-  const lights = devices.filter((d) => d.type === 'light' && (d.states.power || d.states.brightness));
+  const lights = devices.filter((d) => (d.type === 'light' || d.type === 'rgb') && (d.states.power || d.states.brightness));
   if (!lights.length) {
     return null;
   }

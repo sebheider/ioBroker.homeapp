@@ -3,6 +3,7 @@ import { Power } from 'lucide-react';
 import { useStore } from '../../../lib/store';
 import type { Device } from '../../../lib/types';
 import { switchAllOff } from '../../../lib/selectors';
+import { isLightType } from '../../../lib/color';
 import type { Overview } from '../../../lib/overview';
 import type { Widget } from '../../../lib/widgets';
 import { DeviceCardSized } from '../../../components/DeviceCards';
@@ -22,7 +23,7 @@ function DeviceGrid({ devices, small }: { devices: Device[]; small: boolean }) {
         ))}
       </div>
     );
-  const isSmall = (d: Device) => d.type === 'light' || d.type === 'switch';
+  const isSmall = (d: Device) => isLightType(d.type) || d.type === 'switch';
   const tiles = devices.filter(isSmall);
   const cards = devices.filter((d) => !isSmall(d));
   return (

@@ -140,7 +140,8 @@ function demoDevices(t) {
   const sensor = (id, name, room, kind) => dev(id, 'sensor', name, room, ['value'], { kind });
   return [
     dev('wz_decke', 'light', t('demo.ceilingLight'), 'wohnzimmer', ['power', 'brightness'], { ...dimmable }),
-    dev('wz_stehlampe', 'light', t('demo.floorLamp'), 'wohnzimmer', ['power', 'brightness', 'color'], { ...dimmable }),
+    // RGB light controlled like a Hue lamp: hue in degrees and saturation in percent
+    dev('wz_stehlampe', 'rgb', t('demo.floorLamp'), 'wohnzimmer', ['power', 'brightness', 'hue', 'saturation'], { ...dimmable }),
     dev('ku_spots', 'light', t('demo.kitchenSpots'), 'kueche', ['power', 'brightness'], { ...dimmable }),
     dev('sz_nacht', 'light', t('demo.bedsideLamp'), 'schlafzimmer', ['power', 'brightness'], { ...dimmable }),
     dev('bu_tisch', 'light', t('demo.deskLamp'), 'buero', ['power', 'brightness'], { ...dimmable }),
@@ -185,7 +186,7 @@ function demoDevices(t) {
  * @returns {object[]} the scenes
  */
 function demoScenes(t, devices) {
-  const lightIds = devices.filter((d) => d.type === 'light').map((d) => d.states.power);
+  const lightIds = devices.filter((d) => d.type === 'light' || d.type === 'rgb').map((d) => d.states.power);
   const s = (state, value) => ({ state, value });
   const allLightsOff = lightIds.map((id) => s(id, false));
   const blinds = (position) => ['wz_rollo', 'ku_rollo', 'sz_rollo'].map((id) => s(`${P}.${id}.position`, position));
@@ -204,7 +205,8 @@ function demoScenes(t, devices) {
         s(`${P}.wz_decke.power`, false),
         s(`${P}.wz_stehlampe.power`, true),
         s(`${P}.wz_stehlampe.brightness`, 20),
-        s(`${P}.wz_stehlampe.color`, '#ff8a3d'),
+        s(`${P}.wz_stehlampe.hue`, 24),
+        s(`${P}.wz_stehlampe.saturation`, 76),
         s(`${P}.wz_rollo.position`, 0),
       ],
     },
@@ -344,7 +346,7 @@ const DEVICE_START = {
   wz_decke: { power: true, brightness: 65 },
   ku_spots: { power: true },
   gar_weg: { power: true },
-  wz_stehlampe: { color: '#ffb866' },
+  wz_stehlampe: { hue: 32, saturation: 60 },
   wz_rollo: { position: 100 },
   ku_rollo: { position: 100 },
   sz_rollo: { position: 30 },
@@ -391,8 +393,8 @@ export function demoInitialStates() {
   };
   for (const d of devices) {
     // lights start switched off with a warm white
-    if (d.type === 'light') {
-      Object.entries({ power: false, brightness: 80, color: '#ffd9a0' }).forEach(([k, v]) => set(d, k, v));
+    if (d.type === 'light' || d.type === 'rgb') {
+      Object.entries({ power: false, brightness: 80, color: '#ffd9a0', hue: 36, saturation: 37 }).forEach(([k, v]) => set(d, k, v));
     }
     const thermostat = THERMOSTAT_START[d.id];
     if (thermostat) {
