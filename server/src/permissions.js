@@ -83,6 +83,7 @@ export function analyseWrite(acl, userId, userGroups, groupsAllowWrite) {
 /** Fields of each device type the app writes to (the others are only read). */
 const CONTROL_KEYS = {
   light: ['power', 'brightness', 'color'],
+  rgb: ['power', 'brightness', 'color', 'hue', 'saturation', 'red', 'green', 'blue', 'white'],
   switch: ['power'],
   thermostat: ['target'],
   blind: ['position'],

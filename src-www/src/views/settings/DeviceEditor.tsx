@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Download, LoaderCircle } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useStore } from '../../lib/store';
-import { DEVICE_TYPES, type OptionField } from '../../lib/deviceTypes';
+import { DEVICE_TYPES, isShown, optionValue, withoutHidden, type OptionField } from '../../lib/deviceTypes';
 import { parseList, stringifyList } from '../../lib/format';
 import type { ChoiceOption, Device, DeviceType, Room } from '../../lib/types';
 import { adapterInstancesOf } from '../../lib/integrations';
@@ -104,7 +104,7 @@ function AdapterFill({ d, onFill }: { d: Device; onFill: (found: Device) => void
   );
 }
 
-/** Modal editor working on a local copy; `onSave` receives the device without empty datapoints. */
+/** Modal editor working on a local copy; `onSave` receives the device without empty or hidden datapoints. */
 export function DeviceEditor({
   device,
   rooms,
@@ -119,7 +119,9 @@ export function DeviceEditor({
   const [d, setD] = useState<Device>(device);
   const toast = useStore((s) => s.toast);
   const info = DEVICE_TYPES[d.type];
-  const missing = info.fields.filter((f) => f.required && !d.states[f.key]);
+  // datapoints and options of another variant (e.g. the colour control of an RGB light) stay hidden
+  const fields = info.fields.filter((f) => isShown(d, f));
+  const missing = fields.filter((f) => f.required && !d.states[f.key]);
   const setState = (key: string, id: string) => setD((x) => ({ ...x, states: { ...x.states, [key]: id } }));
   const setOpt = (key: string, v: unknown) => setD((x) => ({ ...x, options: { ...x.options, [key]: v } }));
   const fill = (found: Device) => {
@@ -165,15 +167,17 @@ export function DeviceEditor({
           <Field label={t('settings.devices.iconOptional')}>
             <IconPicker value={d.icon} onChange={(icon) => setD({ ...d, icon })} />
           </Field>
-          {info.options.map((o) => (
-            <OptionInput key={`${d.type}:${o.key}`} field={o} value={d.options[o.key]} onChange={(v) => setOpt(o.key, v)} />
-          ))}
+          {info.options
+            .filter((o) => isShown(d, o))
+            .map((o) => (
+              <OptionInput key={`${d.type}:${o.key}`} field={o} value={optionValue(d, o)} onChange={(v) => setOpt(o.key, v)} />
+            ))}
           {FILL_TYPES.has(d.type) && <AdapterFill key={d.type} d={d} onFill={fill} />}
         </div>
         <div className="flex flex-col gap-3">
           <h3 className="section-title">{t('settings.devices.datapoints')}</h3>
           <DataSourceNote ids={Object.values(d.states)} />
-          {info.fields.map((f) => (
+          {fields.map((f) => (
             <Field key={f.key} label={`${t(f.label)}${f.required ? ' *' : ''}`} hint={f.hint ? t(f.hint) : undefined}>
               <StatePicker value={d.states[f.key] ?? ''} onChange={(id) => setState(f.key, id)} />
             </Field>
@@ -187,7 +191,10 @@ export function DeviceEditor({
         <button
           className="btn primary"
           disabled={!d.name.trim() || !d.room || missing.length > 0}
-          onClick={() => onSave({ ...d, states: Object.fromEntries(Object.entries(d.states).filter(([, v]) => v)) })}
+          onClick={() => {
+            const saved = withoutHidden(d);
+            onSave({ ...saved, states: Object.fromEntries(Object.entries(saved.states).filter(([, v]) => v)) });
+          }}
         >
           {t('settings.devices.apply')}
         </button>

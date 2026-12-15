@@ -45,7 +45,7 @@ import { fileURLToPath } from 'node:url';
 export const CATEGORIES = Object.freeze(['mower', 'pv', 'heatpump', 'climate', 'weatherStation']);
 
 /** Device types a device template may create. */
-const DEVICE_TYPES = new Set(['mower', 'heatpump', 'climate', 'sensor', 'switch', 'light', 'thermostat', 'blind']);
+const DEVICE_TYPES = new Set(['mower', 'heatpump', 'climate', 'sensor', 'switch', 'light', 'rgb', 'thermostat', 'blind']);
 
 /** Folder of the built-in profiles. */
 export const BUILTIN_PROFILE_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'profiles');

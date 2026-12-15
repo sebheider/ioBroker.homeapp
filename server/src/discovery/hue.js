@@ -5,6 +5,15 @@
  */
 import { ENTERTAINMENT, iconFor, objectName, parentOf, sceneIcon, slug } from './names.js';
 
+/** Colour datapoints of a Hue lamp: key of an RGB light, state name, range if the object has none. */
+const HUE_COLORS = [
+  ['hue', 'hue', 360],
+  ['saturation', 'sat', 254],
+  ['red', 'r', 255],
+  ['green', 'g', 255],
+  ['blue', 'b', 255],
+];
+
 /**
  * Adds the lights and plugs and collects the scenes of the room groups.
  *
@@ -23,17 +32,30 @@ export function discoverHue({ byId, objects, rooms, add, matching, scenes, local
     const dimmer = byId.get(`${base}.level`) || byId.get(`${base}.bri`);
     const isPlug = !dimmer;
     const states = { power: o.id };
+    // `bri` datapoints range up to 254, `level` up to 100
+    const options = dimmer ? { brightnessMax: dimmer.id.endsWith('.bri') ? 254 : 100 } : {};
     if (dimmer) {
       states.brightness = dimmer.id;
     }
+    // colour lamps: hue in degrees, saturation up to 254, red/green/blue up to 255 (ranges of the hue adapter)
+    for (const [key, state, max] of HUE_COLORS) {
+      const c = byId.get(`${base}.${state}`);
+      if (c && c.write !== false) {
+        states[key] = c.id;
+        const option = { hue: 'hueMax', saturation: 'saturationMax', red: 'rgbMax' }[key];
+        if (option) {
+          options[option] = c.max ?? max;
+        }
+      }
+    }
+    const isColor = Boolean(states.hue || states.red);
     add(
       {
         id: `hue_${slug(base.split('.').slice(2).join('_'))}`,
-        type: isPlug ? 'switch' : 'light',
+        type: isColor ? 'rgb' : isPlug ? 'switch' : 'light',
         name,
         states,
-        // `bri` datapoints range up to 254, `level` up to 100
-        options: dimmer ? { brightnessMax: dimmer.id.endsWith('.bri') ? 254 : 100 } : {},
+        options,
         ...(iconFor(name) ? { icon: iconFor(name) } : {}),
       },
       rooms.guess(name),

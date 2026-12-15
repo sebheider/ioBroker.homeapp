@@ -7,6 +7,7 @@
  */
 import { DEVICE_TYPES, SENSOR_KINDS } from './deviceTypes';
 import { useStore } from './store';
+import { isLightType } from './color';
 import { t } from './i18n';
 import type { Device, GroupMode, LayoutPage, PageLayout, Room } from './types';
 
@@ -55,7 +56,7 @@ const CLIMATE_SENSOR_KINDS = ['temperature', 'humidity', 'co2'];
 /** The devices that belong on a page (before hiding). */
 function pageDevices(page: LayoutPage, devices: Device[]): Device[] {
   if (page === 'rooms') return devices;
-  if (page === 'lights') return devices.filter((d) => d.type === 'light' || d.type === 'switch');
+  if (page === 'lights') return devices.filter((d) => isLightType(d.type) || d.type === 'switch');
   return devices.filter(
     (d) =>
       d.type === 'heatpump' ||

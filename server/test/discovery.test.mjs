@@ -1,7 +1,8 @@
 // Automatic device discovery against a small sample installation (see fixtures/discovery-objects.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discover } from '../src/discovery.js';
+import { discover, offActions } from '../src/discovery.js';
+import { discoverHue } from '../src/discovery/hue.js';
 import { applyScope, discoveryScopes, normalizeScope } from '../src/discovery/scope.js';
 import { objects, read } from './fixtures/discovery-objects.mjs';
 import { fakeAdapter, settle } from './fixtures/fake-adapter.mjs';
@@ -444,8 +445,163 @@ test('generic sockets and color-only lights do not add invalid or appliance acti
     read,
   );
   assert.equal(proposal.devices.find((d) => d.states.power === 'shelly.0.socket.power').type, 'switch');
-  assert.equal(proposal.devices.find((d) => d.states.color === 'zigbee.0.rgb.color').type, 'light');
-  assert.deepEqual(proposal.scenes.find((s) => s.id === 'alle_lichter_aus').actions, [{ state: 'zigbee.0.light.power', value: false }]);
+  assert.equal(proposal.devices.find((d) => d.states.color === 'zigbee.0.rgb.color').type, 'rgb');
+  // the colour text lamp is switched off with black, the socket stays out
+  assert.deepEqual(proposal.scenes.find((s) => s.id === 'alle_lichter_aus').actions, [
+    { state: 'zigbee.0.light.power', value: false },
+    { state: 'zigbee.0.rgb.color', value: '#000000' },
+  ]);
+});
+
+test('color lights become RGB lights with hue/saturation and red/green/blue of their channel', async () => {
+  const proposal = await discover(
+    installation([
+      { _id: 'hue.0.Leiste', type: 'channel', common: { name: 'Leiste' } },
+      state('hue.0.Leiste.on', 'switch.light', 'boolean', true),
+      state('hue.0.Leiste.reachable', 'indicator.reachable', 'boolean', false),
+      state('hue.0.Leiste.bri', 'level.dimmer', 'number', true, { min: 0, max: 254 }),
+      state('hue.0.Leiste.hue', 'level.color.hue', 'number', true, { min: 0, max: 360 }),
+      state('hue.0.Leiste.sat', 'level.color.saturation', 'number', true, { min: 0, max: 254 }),
+      state('hue.0.Leiste.r', 'level.color.red', 'number', true, { min: 0, max: 255 }),
+      state('hue.0.Leiste.g', 'level.color.green', 'number', true, { min: 0, max: 255 }),
+      state('hue.0.Leiste.b', 'level.color.blue', 'number', true, { min: 0, max: 255 }),
+      { _id: 'shelly.0.rgbw', type: 'channel', common: { name: 'Stripe' } },
+      state('shelly.0.rgbw.on', 'switch.light', 'boolean', true),
+      state('shelly.0.rgbw.red', 'level.color.red', 'number', true, { min: 0, max: 100 }),
+      state('shelly.0.rgbw.green', 'level.color.green', 'number', true, { min: 0, max: 100 }),
+      state('shelly.0.rgbw.blue', 'level.color.blue', 'number', true, { min: 0, max: 100 }),
+      state('shelly.0.rgbw.white', 'level.color.white', 'number', true, { min: 0, max: 100 }),
+    ]),
+    read,
+  );
+  const hue = byState('hue.0.Leiste.hue', proposal.devices);
+  assert.equal(hue.type, 'rgb');
+  assert.deepEqual(hue.states, {
+    power: 'hue.0.Leiste.on',
+    brightness: 'hue.0.Leiste.bri',
+    hue: 'hue.0.Leiste.hue',
+    saturation: 'hue.0.Leiste.sat',
+    red: 'hue.0.Leiste.r',
+    green: 'hue.0.Leiste.g',
+    blue: 'hue.0.Leiste.b',
+  });
+  assert.deepEqual(hue.options, { brightnessMax: 254, hueMax: 360, saturationMax: 254, rgbMax: 255 });
+  const stripe = byState('shelly.0.rgbw.red', proposal.devices);
+  assert.equal(stripe.type, 'rgb');
+  assert.equal(stripe.states.white, 'shelly.0.rgbw.white');
+  assert.equal(stripe.options.rgbMax, 100);
+  // RGB lights with a switch are part of "all lights off"
+  assert.deepEqual(
+    proposal.scenes
+      .find((s) => s.id === 'alle_lichter_aus')
+      .actions.map((a) => a.state)
+      .sort(),
+    ['hue.0.Leiste.on', 'shelly.0.rgbw.on'],
+  );
+});
+
+test('colour-switched RGB lights are part of "all lights off"; a white channel alone sets the range', async () => {
+  const proposal = await discover(
+    installation([
+      { _id: 'x.0.strip', type: 'channel', common: { name: 'Strip' } },
+      state('x.0.strip.red', 'level.color.red', 'number', true, { min: 0, max: 255 }),
+      state('x.0.strip.green', 'level.color.green', 'number', true, { min: 0, max: 255 }),
+      state('x.0.strip.blue', 'level.color.blue', 'number', true, { min: 0, max: 255 }),
+      state('x.0.strip.white', 'level.color.white', 'number', true, { min: 0, max: 255 }),
+      { _id: 'y.0.bulb', type: 'channel', common: { name: 'Bulb' } },
+      state('y.0.bulb.on', 'switch.light', 'boolean', true),
+      state('y.0.bulb.hue', 'level.color.hue', 'number', true, { min: 0, max: 360 }),
+      state('y.0.bulb.white', 'level.color.white', 'number', true, { min: 0, max: 100 }),
+    ]),
+    read,
+  );
+  const strip = byState('x.0.strip.red', proposal.devices);
+  assert.equal(strip?.type, 'rgb');
+  const bulb = byState('y.0.bulb.hue', proposal.devices);
+  assert.equal(bulb.states.white, 'y.0.bulb.white');
+  assert.equal(bulb.options.rgbMax, 100);
+  const off = proposal.scenes.find((s) => s.id === 'alle_lichter_aus').actions;
+  assert.deepEqual(
+    off.filter((a) => a.state.startsWith('x.0.strip')),
+    ['red', 'green', 'blue', 'white'].map((c) => ({ state: `x.0.strip.${c}`, value: 0 })),
+  );
+  assert.deepEqual(
+    off.filter((a) => a.state.startsWith('y.0.bulb')),
+    [{ state: 'y.0.bulb.on', value: false }],
+  );
+});
+
+test('"all lights off" writes black in the colour format of the device', () => {
+  const lamp = (colorFormat) => ({ type: 'rgb', states: { color: 'c' }, options: colorFormat ? { colorFormat } : {} });
+  assert.deepEqual(offActions(lamp('csv')), [{ state: 'c', value: '0,0,0' }]);
+  assert.deepEqual(offActions(lamp('css')), [{ state: 'c', value: 'rgb(0,0,0)' }]);
+  assert.deepEqual(offActions(lamp('hexPlain')), [{ state: 'c', value: '000000' }]);
+  assert.deepEqual(offActions(lamp()), [{ state: 'c', value: '#000000' }]);
+  assert.deepEqual(offActions(lamp('toString')), [{ state: 'c', value: '#000000' }]);
+});
+
+test('zigbee colour lights collect hue/saturation and red/green/blue from their colour folders', async () => {
+  const Z = 'zigbee.0.0017880104abcdef';
+  const proposal = await discover(
+    installation([
+      { _id: Z, type: 'device', common: { name: 'Hue Go' } },
+      state(`${Z}.state`, 'switch.light', 'boolean', true),
+      state(`${Z}.brightness`, 'level.dimmer', 'number', true, { min: 0, max: 100 }),
+      state(`${Z}.hex_color`, 'level.color.rgb', 'string', true),
+      { _id: `${Z}.color_hs`, type: 'folder', common: { name: 'color_hs' } },
+      state(`${Z}.color_hs.hue`, 'level.color.hue', 'number', true, { min: 0, max: 360 }),
+      state(`${Z}.color_hs.saturation`, 'level.color.saturation', 'number', true, { min: 0, max: 100 }),
+      { _id: `${Z}.color_rgb`, type: 'folder', common: { name: 'color_rgb' } },
+      state(`${Z}.color_rgb.r`, 'level.color.red', 'number', true, { min: 0, max: 255 }),
+      state(`${Z}.color_rgb.g`, 'level.color.green', 'number', true, { min: 0, max: 255 }),
+      state(`${Z}.color_rgb.b`, 'level.color.blue', 'number', true, { min: 0, max: 255 }),
+    ]),
+    read,
+  );
+  const lamp = byState(`${Z}.state`, proposal.devices);
+  assert.equal(lamp.type, 'rgb');
+  assert.deepEqual(lamp.states, {
+    power: `${Z}.state`,
+    brightness: `${Z}.brightness`,
+    color: `${Z}.hex_color`,
+    hue: `${Z}.color_hs.hue`,
+    saturation: `${Z}.color_hs.saturation`,
+    red: `${Z}.color_rgb.r`,
+    green: `${Z}.color_rgb.g`,
+    blue: `${Z}.color_rgb.b`,
+  });
+  assert.equal(proposal.devices.length, 1, 'no second device for the hex colour');
+});
+
+test('the hue code makes colour lamps the type detector left RGB lights with the adapter ranges', () => {
+  const lamp = 'hue.1.Leiste';
+  const byId = new Map(
+    [
+      { id: `${lamp}.on`, name: 'Leiste.on', role: 'switch.light', type: 'boolean', write: true },
+      { id: `${lamp}.reachable`, name: 'Leiste.reachable', role: 'indicator.reachable', type: 'boolean', write: false },
+      { id: `${lamp}.bri`, name: 'Leiste.bri', type: 'number', write: true },
+      { id: `${lamp}.hue`, name: 'Leiste.hue', type: 'number', write: true },
+      { id: `${lamp}.sat`, name: 'Leiste.sat', type: 'number', write: true },
+    ].map((o) => [o.id, o]),
+  );
+  const added = [];
+  discoverHue({
+    byId,
+    objects: new Map(),
+    rooms: { guess: () => null },
+    add: (device) => added.push(device),
+    matching: (re, fn) => [...byId.values()].filter((o) => re.test(o.id) && fn(o)),
+    scenes: [],
+    locale: 'de',
+  });
+  assert.equal(added[0].type, 'rgb');
+  assert.deepEqual(added[0].states, {
+    power: `${lamp}.on`,
+    brightness: `${lamp}.bri`,
+    hue: `${lamp}.hue`,
+    saturation: `${lamp}.sat`,
+  });
+  assert.deepEqual(added[0].options, { brightnessMax: 254, hueMax: 360, saturationMax: 254 });
 });
 
 test('ioBroker loads full discovery metadata but keeps datapoint search state-only', async () => {

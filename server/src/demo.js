@@ -371,7 +371,7 @@ export class DemoSource extends EventEmitter {
    */
   simulateEnergy(pv, appliances) {
     const lights = this.content.devices
-      .filter((d) => d.type === 'light' && this.val(d.states.power))
+      .filter((d) => (d.type === 'light' || d.type === 'rgb') && this.val(d.states.power))
       .reduce((sum, d) => sum + 8 + (this.val(d.states.brightness) ?? 100) * 0.12, 0);
     const consumption = Math.round(180 + lights + appliances + Math.random() * 40);
     const soc = this.val(this.energyId('batterySoc'));

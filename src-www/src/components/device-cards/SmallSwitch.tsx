@@ -7,12 +7,13 @@ import { glowLevel } from '../../lib/iconFx';
 import { clamp, toNum } from '../../lib/format';
 import { useVals, useSet } from './shared';
 import { t } from '../../lib/i18n';
+import { isLightType } from '../../lib/color';
 
 /** Small tile of a light or switch: icon, name and state; a tap switches it (no slider or colours). */
 export function SmallSwitch({ d }: { d: Device }) {
   const v = useVals(d);
   const set = useSet();
-  const isLight = d.type === 'light';
+  const isLight = isLightType(d.type);
   const max = toNum(d.options.brightnessMax, 100);
   // like the light card: dimmer-only devices count as "on" while their brightness is above 0
   const viaDimmer = isLight && !d.states.power && Boolean(d.states.brightness);

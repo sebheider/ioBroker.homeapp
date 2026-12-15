@@ -43,7 +43,7 @@ let builtinProfiles = null;
 const defaultProfiles = () => (builtinProfiles ??= loadProfiles().profiles);
 
 /** Order of the device types in the result (rooms first, then this order, then the name). */
-const TYPE_ORDER = { light: 0, switch: 1, thermostat: 2, climate: 3, heatpump: 4, blind: 5, sensor: 6, mower: 7 };
+const TYPE_ORDER = { light: 0, rgb: 1, switch: 2, thermostat: 3, climate: 4, heatpump: 5, blind: 6, sensor: 7, mower: 8 };
 
 /**
  * Shared state of one discovery run, handed to every adapter module.
@@ -62,6 +62,35 @@ const TYPE_ORDER = { light: 0, switch: 1, thermostat: 2, climate: 3, heatpump: 4
  * @property {string} locale language of the run
  */
 
+/** Black in the text formats of a colour datapoint (option `colorFormat`, see src-www lib/color.ts). */
+const BLACK = { hex: '#000000', hexPlain: '000000', csv: '0,0,0', css: 'rgb(0,0,0)' };
+
+/**
+ * The actions that switch a discovered light off: its on/off datapoint, its brightness, or – for RGB
+ * lights switched by their colour (as in the app, see src-www lib/color.ts) – black on the red/green/blue
+ * channels or the colour text, plus white 0 for RGBW lights. Hue/saturation-only lights cannot be switched.
+ *
+ * @param {{type: string, states: Record<string, string>, options?: object}} d a discovered device
+ * @returns {Array<{state: string, value: unknown}>} the actions, empty if the light cannot be switched
+ */
+export function offActions(d) {
+  const s = d.states;
+  if (s.power || s.brightness) {
+    return [{ state: s.power || s.brightness, value: s.power ? false : 0 }];
+  }
+  if (d.type !== 'rgb' || s.hue) {
+    return [];
+  }
+  const out = s.red || s.green || s.blue ? [s.red, s.green, s.blue].filter(Boolean).map((state) => ({ state, value: 0 })) : [];
+  if (!out.length && s.color) {
+    out.push({ state: s.color, value: Object.hasOwn(BLACK, d.options?.colorFormat ?? '') ? BLACK[d.options.colorFormat] : BLACK.hex });
+  }
+  if (out.length && s.white) {
+    out.push({ state: s.white, value: 0 });
+  }
+  return out;
+}
+
 /**
  * The scene "all lights off" built from every discovered light; null without lights. Sockets and switch
  * actuators stay out – what they switch is unknown (a function enum "light" makes them lights).
@@ -71,15 +100,15 @@ const TYPE_ORDER = { light: 0, switch: 1, thermostat: 2, climate: 3, heatpump: 4
  * @returns {object|null} the scene, null without lights
  */
 function allLightsOffScene(devices, t) {
-  const lights = devices.filter((d) => d.type === 'light' && (d.states.power || d.states.brightness));
-  if (!lights.length) {
+  const actions = devices.filter((d) => d.type === 'light' || d.type === 'rgb').flatMap(offActions);
+  if (!actions.length) {
     return null;
   }
   return {
     id: 'alle_lichter_aus',
     name: t('discovery.allLightsOff'),
     icon: 'power',
-    actions: lights.map((d) => ({ state: d.states.power || d.states.brightness, value: d.states.power ? false : 0 })),
+    actions,
   };
 }
 

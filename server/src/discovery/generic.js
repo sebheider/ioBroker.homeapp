@@ -29,7 +29,18 @@ const SENSOR_TYPES = {
 /** Sensor kinds whose value is named after the kind when it belongs to another control ("Heizung" humidity). */
 const KIND_NAMES = { humidity: 'names.humidity', lux: 'names.brightness', temperature: 'names.temperature' };
 /** Detector types the discovery turns into devices. */
-const ALLOWED_TYPES = ['light', 'dimmer', 'rgbSingle', 'socket', 'blind', 'thermostat', 'airCondition', ...Object.keys(SENSOR_TYPES)];
+const ALLOWED_TYPES = [
+  'light',
+  'dimmer',
+  'rgb',
+  'rgbSingle',
+  'hue',
+  'socket',
+  'blind',
+  'thermostat',
+  'airCondition',
+  ...Object.keys(SENSOR_TYPES),
+];
 
 /**
  * Operating modes of an air conditioner (texts of the mode datapoint's `common.states`, normalised to lower
@@ -166,37 +177,149 @@ function weatherStationByRoles(byId) {
   return {};
 }
 
+/** Colour roles of the ioBroker role definitions -> datapoint key of an RGB light (see client lib/color.ts). */
+const COLOR_ROLES = {
+  'level.color.hue': 'hue',
+  'level.color.saturation': 'saturation',
+  'level.color.red': 'red',
+  'level.color.green': 'green',
+  'level.color.blue': 'blue',
+  'level.color.white': 'white',
+  'level.color.rgb': 'color',
+};
+
+/** Colour datapoints by channel id, built once per state map (see colorStatesOf). */
+const colorChannels = new WeakMap();
+
+/** Roles of a lamp's own switch or dimmer: a folder holding one is a lamp, not a colour folder of one. */
+const LAMP_CONTROL = /^(switch|level\.dimmer|level\.brightness)/;
+
 /**
- * Device of a light, socket, blind, thermostat or air conditioner control.
+ * The datapoints with a colour role, grouped by their channel, and the channels holding a switch or dimmer.
+ *
+ * @param {Map<string, object>} byId every state by id
+ * @returns {{colors: Map<string, object[]>, lamps: Set<string>}} channel id -> states with a role of
+ *   COLOR_ROLES; ids of the channels with a switch or dimmer
+ */
+function colorStatesOf(byId) {
+  let index = colorChannels.get(byId);
+  if (!index) {
+    index = { colors: new Map(), lamps: new Set() };
+    for (const [id, o] of byId) {
+      const parent = parentOf(id);
+      if (COLOR_ROLES[o.role]) {
+        index.colors.set(parent, [...(index.colors.get(parent) ?? []), o]);
+      }
+      if (LAMP_CONTROL.test(o.role ?? '')) {
+        index.lamps.add(parent);
+      }
+    }
+    colorChannels.set(byId, index);
+  }
+  return index;
+}
+
+/**
+ * RGB light of an `rgb` (separate channels), `rgbSingle` (colour text) or `hue` (hue/saturation) control.
+ * Writable colour datapoints of the lamp are added as well, so a Hue lamp gets hue/saturation and
+ * red/green/blue (the app prefers hue/saturation): those of its channel and of colour folders below it
+ * (zigbee keeps them in `color_hs`/`color_rgb` next to `state` and `brightness`). Datapoints another device
+ * took already are left out. The ranges come from the objects. Without any colour datapoint (e.g. a
+ * numeric RGB state) the control is a plain light.
+ *
+ * @param {Record<string, string>} detected state name -> datapoint id
+ * @param {Map<string, object>} byId
+ * @param {(id: string) => boolean} [isTaken] whether another device uses a datapoint already
+ * @returns {{type: string, states: Record<string, string>, options: object}}
+ */
+function colorLight(detected, byId, isTaken = () => false) {
+  const states = {};
+  const options = {};
+  const put = (key, id) => id && !states[key] && (states[key] = id);
+  put('power', detected.ON_SET || detected.ON);
+  put('brightness', detected.DIMMER || detected.BRIGHTNESS);
+  put('hue', detected.HUE);
+  put('saturation', detected.SATURATION);
+  put('red', detected.RED);
+  put('green', detected.GREEN);
+  put('blue', detected.BLUE);
+  put('white', detected.WHITE);
+  if (detected.RGB && byId.get(detected.RGB)?.type === 'string') {
+    put('color', detected.RGB);
+  }
+  const anchor = detected.HUE || detected.RED || detected.RGB || detected.ON_SET || detected.ON;
+  if (anchor) {
+    const { colors, lamps } = colorStatesOf(byId);
+    const root = parentOf(states.power || states.brightness || anchor);
+    const scopes = [parentOf(anchor), root];
+    for (const [channel, list] of colors) {
+      const below = parentOf(channel) === root && !lamps.has(channel);
+      if (!scopes.includes(channel) && !below) {
+        continue;
+      }
+      for (const o of list) {
+        const key = COLOR_ROLES[o.role];
+        if (o.write !== false && (key !== 'color' || o.type === 'string') && !isTaken(o.id)) {
+          put(key, o.id);
+        }
+      }
+    }
+  }
+  const colored = states.hue || states.red || states.green || states.blue || states.color;
+  if (!colored) {
+    delete states.white;
+  }
+  const max = (key, fallback) => byId.get(states[key])?.max ?? fallback;
+  if (states.brightness) {
+    options.brightnessMax = max('brightness', 100);
+  }
+  if (states.hue) {
+    options.hueMax = max('hue', 360);
+    if (states.saturation) {
+      options.saturationMax = max('saturation', 100);
+    }
+  }
+  // the white channel of RGBW lights shares this range (only white: its own maximum)
+  if (states.red || states.green || states.blue || states.white) {
+    options.rgbMax = max(
+      ['red', 'green', 'blue', 'white'].find((k) => states[k]),
+      255,
+    );
+  }
+  return { type: colored ? 'rgb' : 'light', states, options };
+}
+
+/**
+ * Device of a light, RGB light, socket, blind, thermostat or air conditioner control.
  *
  * @param {string} type detector type
  * @param {Record<string, string>} detected state name -> datapoint id
  * @param {Map<string, object>} byId
  * @param {(key: string) => string} t catalog text in the language of the run
+ * @param {(id: string) => boolean} [isTaken] whether another device uses a datapoint already
  * @returns {{type: string, states: Record<string, string>, options: object}|null}
  */
-function controlDevice(type, detected, byId, t) {
+function controlDevice(type, detected, byId, t, isTaken) {
   if (type === 'airCondition') {
     return airConditioner(detected, byId, t);
   }
   if (type === 'light') {
     return { type: 'light', states: { power: detected.SET }, options: {} };
   }
-  if (type === 'dimmer' || type === 'rgbSingle') {
+  if (type === 'dimmer') {
     const states = {};
     const options = {};
     if (detected.ON_SET || detected.ON) {
       states.power = detected.ON_SET || detected.ON;
     }
-    const brightness = type === 'dimmer' ? detected.SET : detected.DIMMER || detected.BRIGHTNESS;
-    if (brightness) {
-      states.brightness = brightness;
-      options.brightnessMax = byId.get(brightness)?.max ?? 100;
-    }
-    if (detected.RGB && byId.get(detected.RGB)?.type === 'string') {
-      states.color = detected.RGB;
+    if (detected.SET) {
+      states.brightness = detected.SET;
+      options.brightnessMax = byId.get(detected.SET)?.max ?? 100;
     }
     return { type: 'light', states, options };
+  }
+  if (type === 'rgb' || type === 'rgbSingle' || type === 'hue') {
+    return colorLight(detected, byId, isTaken);
   }
   if (type === 'socket') {
     const states = { power: detected.SET };
@@ -330,10 +453,18 @@ export function discoverGeneric({ objects, byId, rooms, add, claimed, locale, t,
         }
         continue;
       }
-      const device = controlDevice(control.type, detected, byId, t);
+      const device = controlDevice(control.type, detected, byId, t, (id) => taken.has(id));
       const states = device?.states ?? {};
       const primary =
-        states.target || states.targetHeat || states.position || states.brightness || states.mode || states.power || states.color;
+        states.target ||
+        states.targetHeat ||
+        states.position ||
+        states.brightness ||
+        states.mode ||
+        states.power ||
+        states.hue ||
+        states.red ||
+        states.color;
       // only what can be operated is a device: a read-only control (e.g. the status channel of a blind
       // actuator next to its writable one) or a Hue room group is none
       const usable =
@@ -348,7 +479,7 @@ export function discoverGeneric({ objects, byId, rooms, add, claimed, locale, t,
         continue;
       }
       const { name, roomKey } = placeOf(primary);
-      const icon = (device.type === 'light' || device.type === 'switch') && iconFor(name);
+      const icon = (device.type === 'light' || device.type === 'rgb' || device.type === 'switch') && iconFor(name);
       found.push({
         device: { id: `auto_${slug(primary)}`, type: device.type, name, states, options: device.options, ...(icon ? { icon } : {}) },
         roomKey,

@@ -5,7 +5,7 @@ import type { Device } from '../../../lib/types';
 import { switchAllOff } from '../../../lib/selectors';
 import type { Overview } from '../../../lib/overview';
 import type { Widget } from '../../../lib/widgets';
-import { DeviceCardSized } from '../../../components/DeviceCards';
+import { DeviceCardSized, hasSmallTile } from '../../../components/DeviceCards';
 import { HudPanel } from '../../../components/Hud';
 import { C } from '../../dashboard/colors';
 import { str, ids } from '../shared';
@@ -22,9 +22,8 @@ function DeviceGrid({ devices, small }: { devices: Device[]; small: boolean }) {
         ))}
       </div>
     );
-  const isSmall = (d: Device) => d.type === 'light' || d.type === 'switch';
-  const tiles = devices.filter(isSmall);
-  const cards = devices.filter((d) => !isSmall(d));
+  const tiles = devices.filter(hasSmallTile);
+  const cards = devices.filter((d) => !hasSmallTile(d));
   return (
     <>
       {tiles.length > 0 && (

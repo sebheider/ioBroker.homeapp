@@ -6,6 +6,7 @@ import { useMemo } from 'react';
 import { isOn, useStateEntries } from './store';
 import { deviceStateIds, groupByRoom, isLightOn, ofType, useDevices, useRooms } from './selectors';
 import type { Device, Room, StateEntry } from './types';
+import { isLightType } from './color';
 
 /** Room / device names that stand for "outside" (excluded from indoor averages, used for the outside temperature). */
 export const OUTSIDE = /außen|aussen|wetter|garten|terrasse/i;
@@ -79,7 +80,7 @@ function summarizeRooms(devices: Device[], rooms: Room[], states: Record<string,
       humidity: sensorVal('humidity'),
       co2: sensorVal('co2'),
       heating: thermos.some((d) => isHeating(d, states)),
-      lights: list.filter((d) => d.type === 'light').map((d) => isLightOn(d, states)),
+      lights: list.filter((d) => isLightType(d.type)).map((d) => isLightOn(d, states)),
       open: sensorOn(['door', 'window']),
       presence: sensorOn(['motion', 'presence']).length > 0,
       deviceCount: list.length,
@@ -97,7 +98,7 @@ export function useOverview() {
     const roomNames = new Map(rooms.map((r) => [r.id, r.name]));
     const roomName = (d: Device) => roomNames.get(d.room) ?? '';
     const sensors = ofType(devices, 'sensor');
-    const lights = ofType(devices, 'light');
+    const lights = devices.filter((d) => isLightType(d.type));
     const temps = [...ofType(devices, 'thermostat'), ...ofType(devices, 'climate')]
       .map((d) => valueOf(states, d.states.current))
       .filter((v): v is number => v != null);

@@ -123,7 +123,7 @@ HomeApp spricht nicht selbst mit deinen Geräten, sondern nimmt alle Gerätedate
 
 | Funktion | Datenquelle | Was du brauchst |
 | --- | --- | --- |
-| Geräte (Licht, Heizung, Rollläden, Schalter, Sensoren, Wärmepumpe, Klimaanlage, Rasenmäher) | ioBroker-Adapter | den Adapter des Herstellers, z. B. `hue`, `hm-rpc`, `daikin-cloud`, `navimow` |
+| Geräte (Licht, RGB-Licht, Heizung, Rollläden, Schalter, Sensoren, Wärmepumpe, Klimaanlage, Rasenmäher) | ioBroker-Adapter | den Adapter des Herstellers, z. B. `hue`, `hm-rpc`, `daikin-cloud`, `navimow` |
 | Szenen | ioBroker-Adapter | die Adapter der geschalteten Geräte |
 | PV-Anlage / Energie | ioBroker-Adapter | den Adapter des Wechselrichters bzw. Speichers, z. B. `e3dc-rscp` |
 | Benachrichtigungen | ioBroker-Adapter | die Adapter der überwachten Datenpunkte (z. B. Fensterkontakte) |
@@ -277,6 +277,7 @@ Weitere Sprachen lassen sich über die zentralen Sprachdateien im Repository erg
 
 - **Übersicht**: Uhrzeit, Wetter, Systemzustand und Hinweise auf einen Blick.
 - **Räume, Licht, Klima, Energie**: Geräte nach Raum oder Art bedienen, Verlaufsdiagramme.
+- **RGB-Licht**: der Farb-Button auf der Kachel öffnet ein Farbrad mit Farbfeldern; nach der Wahl schließt es sich, und das Lampen-Symbol zeigt die gewählte Farbe. Der Gerätetyp „RGB-Licht“ nimmt die Farbe aus Farbton/Sättigung (z. B. Hue `*.hue` in Grad und `*.sat`), aus einzelnen Rot/Grün/Blau-Datenpunkten (z. B. Hue `*.r`/`*.g`/`*.b`) oder aus einem Farbtext (`#rrggbb`, `rrggbb`, `r,g,b`, `rgb(r,g,b)`). Unter „Farbsteuerung“ wählst du die Art, dann erscheinen nur die passenden Datenpunkte. Wertebereiche und Format sind einstellbar, ein Weiß-Kanal ist optional. Ohne Ein/Aus- und Helligkeitsdatenpunkt schaltet und dimmt die Farbe selbst.
 - **Szenen**: mehrere Aktionen mit einem Tipp auslösen.
 - **Eigene Dashboards**: Widgets frei anordnen.
 - **Module**: externe Module erweitern die App, siehe [MODULES.md](../MODULES.md) (englisch).
