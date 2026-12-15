@@ -55,6 +55,7 @@ function NexusCam({ cam, refresh, event }: { cam: CameraInfo; refresh: number; e
 /** Cameras, doors / windows and the last detection. */
 export function Security({ o, fill }: { o: Overview; fill: boolean }) {
   const cameras = useStore((s) => s.cameras);
+  const camerasOn = useStore((s) => s.config?.modules?.cameras !== false);
   const last = useStore((s) => s.motion[0]);
   const refresh = useStore((s) => s.config?.app.snapshotRefreshSeconds ?? 3);
   useNow(30000);
@@ -75,7 +76,7 @@ export function Security({ o, fill }: { o: Overview; fill: boolean }) {
             ? t('nexus.countOpen', { count: openCount })
             : t('nexus.allClosed')
       }
-      to="cameras"
+      to={camerasOn ? 'cameras' : 'rooms'}
       color={openCount ? NX.amber : NX.violet}
       className="nx-grow"
     >
@@ -132,7 +133,7 @@ export function Alerts({ o, cams }: { o: Overview; cams: { event: MotionEvent; c
     <Panel
       title={t('common.security')}
       right={cams.length ? t('common.motion') : t('nexus.countOpen', { count: o.openContacts.length })}
-      to="cameras"
+      to={cams.length ? 'cameras' : 'rooms'}
       color={NX.amber}
     >
       {cams.length > 0 && (

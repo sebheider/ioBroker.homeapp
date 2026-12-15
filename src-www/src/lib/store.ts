@@ -136,6 +136,10 @@ export const useStore = create<Store>((set, get) => ({
   },
 
   async refreshCameras() {
+    if (get().config?.modules?.cameras === false) {
+      set({ cameras: [] });
+      return;
+    }
     try {
       set({ cameras: await api.cameras() });
     } catch {

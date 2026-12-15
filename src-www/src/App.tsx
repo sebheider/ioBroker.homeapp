@@ -199,7 +199,10 @@ function Page({ view }: { view: View }) {
   const modules = useStore((s) => s.config?.modules);
   const extension = extensionIdOf(view);
   if (extension) return <ExtensionPage id={extension} />;
-  if ((view === 'weather' || view === 'printer' || view === 'spotify' || view === 'mower') && modules?.[view] === false) {
+  if (
+    (view === 'weather' || view === 'printer' || view === 'spotify' || view === 'mower' || view === 'cameras') &&
+    modules?.[view] === false
+  ) {
     return <div className="glass p-6">{t('app.thisBuiltInModuleIs')}</div>;
   }
   switch (view) {

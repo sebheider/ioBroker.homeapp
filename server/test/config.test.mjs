@@ -82,6 +82,21 @@ test('disabled mower module filters devices only from effective configuration', 
   assert.equal(store.effective.devices.length, 1);
 });
 
+test('disabled cameras module hides the cameras only in the effective configuration', () => {
+  const store = new ConfigStore();
+  const cfg = editor(store);
+  cfg.cameras = [{ id: 'door', name: 'Tür', source: 'surveillance' }];
+  store.update(cfg);
+  assert.equal(store.effective.modules.cameras, true, 'switched on by default');
+  assert.equal(store.effective.cameras.length, 1);
+  const disabled = editor(store);
+  disabled.modules.cameras = false;
+  store.update(disabled);
+  assert.deepEqual(store.effective.cameras, []);
+  assert.equal(store.editableConfig().cameras.length, 1);
+  assert.equal(new ConfigStore().effective.modules.cameras, false, 'survives a restart');
+});
+
 test('app.language is cleaned: unknown values become "auto"', () => {
   fs.writeFileSync(file, JSON.stringify({ app: { language: 'fr' } }));
   const store = new ConfigStore();

@@ -9,7 +9,7 @@ import { IoBrokerSource } from '../src/iobroker.js';
 test('disabled modules reject direct API requests', async (t) => {
   const app = express();
   registerApiRoutes(app, {
-    store: { effective: { modules: { weather: false, printer: false, spotify: false } } },
+    store: { effective: { modules: { weather: false, printer: false, spotify: false, cameras: false } } },
     getSource: () => ({ states: new Map() }),
     motion: { recent: [] },
     alerts: { list: () => [] },
@@ -21,7 +21,7 @@ test('disabled modules reject direct API requests', async (t) => {
   const server = app.listen(0);
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await new Promise((resolve) => server.once('listening', resolve));
-  for (const id of ['weather', 'printer', 'spotify']) {
+  for (const id of ['weather', 'printer', 'spotify', 'cameras']) {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/${id}`);
     assert.equal(response.status, 404);
     assert.match((await response.json()).error, /deaktiviert/);

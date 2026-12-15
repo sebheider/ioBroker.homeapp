@@ -5,7 +5,7 @@
  */
 
 /** Ids of the modules that can be switched off. */
-export const MODULES = ['weather', 'printer', 'spotify', 'mower'];
+export const MODULES = ['weather', 'printer', 'spotify', 'mower', 'cameras'];
 
 /**
  * `{weather: true, ...}` for every module; only an explicit `false` disables one (new modules start enabled).

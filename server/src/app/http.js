@@ -151,6 +151,9 @@ function createPublicRouter(ctx, localize) {
     if (!safeEqual(String(req.query.token || ''), store.raw.webhookToken)) {
       return fail(res, 403, 'api.invalidToken');
     }
+    if (store.effective.modules.cameras === false) {
+      return fail(res, 404, 'api.moduleDisabled', { id: 'cameras' });
+    }
     const wanted = String(req.params.camera).trim().toLowerCase();
     const camera = ctx.cameraList().find((c) => c.id.toLowerCase() === wanted || c.name.toLowerCase() === wanted);
     if (!camera && !/^\d+$/.test(wanted)) {

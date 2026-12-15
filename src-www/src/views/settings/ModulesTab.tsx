@@ -32,6 +32,7 @@ const BUILT_IN = [
   ['printer', 'common.n3dPrinter', 'settings.modules.octoprintOrBambuLabWith'],
   ['spotify', 'common.spotify', 'settings.modules.playbackAndMiniPlayerVia'],
   ['mower', 'common.lawnMower', 'settings.modules.pageMapAndControlOf'],
+  ['cameras', 'common.cameras', 'settings.modules.camerasMotionDetectionAndPopUps'],
 ] as const;
 
 /** Integrated modules: fixed part of the app, only switchable. */

@@ -55,6 +55,9 @@ export function buildEffective(raw, extensions) {
   if (!cfg.modules.mower) {
     cfg.devices = cfg.devices.filter((device) => device.type !== 'mower');
   }
+  if (!cfg.modules.cameras) {
+    cfg.cameras = [];
+  }
   return cfg;
 }
 

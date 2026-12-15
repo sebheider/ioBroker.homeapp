@@ -93,3 +93,15 @@ test('the radar page comes last once a presence radar reported', () => {
   // without a radar the page keeps its name (opened through the URL hash)
   assert.deepEqual(pagePosition(enabledPages(), 'radar'), { label: t('common.radar'), ordinal: null, total: 7 });
 });
+
+test('the cameras page disappears while the cameras module is switched off', () => {
+  assert.equal(
+    enabledPages(true, false, false, false, false, false).some((p) => p.id === 'cameras'),
+    false,
+  );
+  assert.equal(adjacentPage(enabledPages(true, true, false, false, false, false), 'cameras', 1), undefined);
+  assert.equal(
+    enabledPages(true, false, false, false, false).some((p) => p.id === 'cameras'),
+    true,
+  );
+});

@@ -31,7 +31,7 @@ import { registerWeatherRoutes } from './weather.js';
  * Built-in modules whose whole API (`/api/<id>/…`) is switched off together with the module (Settings →
  * Modules). The mower module has no API of its own.
  */
-const SWITCHABLE_MODULES = ['weather', 'printer', 'spotify'];
+const SWITCHABLE_MODULES = ['weather', 'printer', 'spotify', 'cameras'];
 
 /**
  * Everything the routes work with. Only `store`, `getSource`, `motion`, `alerts`, `printer`, `spotify`,
