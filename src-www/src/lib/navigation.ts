@@ -21,9 +21,9 @@ export const PAGES = [
 ] as const;
 
 /**
- * Pages of the navigation: the weather page can be switched off, Spotify and the printer page exist once they are
- * set up, the radar page once a wall display reported its presence radar, the mower page once a robotic mower is
- * configured.
+ * Pages of the navigation: the weather and the camera page can be switched off, Spotify and the printer page exist
+ * once they are set up, the radar page once a wall display reported its presence radar, the mower page once a
+ * robotic mower is configured.
  */
 export const enabledPages = (
   weatherEnabled = true,
@@ -31,10 +31,12 @@ export const enabledPages = (
   spotifyEnabled = false,
   radarEnabled = false,
   mowerEnabled = false,
+  camerasEnabled = true,
 ) =>
   PAGES.filter(
     (p) =>
       (p.id !== 'weather' || weatherEnabled) &&
+      (p.id !== 'cameras' || camerasEnabled) &&
       (p.id !== 'printer' || printerEnabled) &&
       (p.id !== 'spotify' || spotifyEnabled) &&
       (p.id !== 'radar' || radarEnabled) &&

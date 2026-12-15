@@ -69,24 +69,28 @@ const unlessSwitchedOff = (moduleOn, section) => (moduleOn ? section : { ...sect
 
 /**
  * Cameras, 3D printer and Spotify (none of them depends on ioBroker; the detections of the Frigate cameras
- * arrive as ioBroker datapoints, see app/events.js).
+ * arrive as ioBroker datapoints, see app/events.js). A switched-off camera module disconnects Surveillance
+ * Station and Frigate and forgets the recent detections, so no camera, picture or detection is left.
  *
  * @param {ReturnType<import('./context.js').createContext>} ctx integrations of the app
  * @param {object} cfg effective configuration (`store.effective`)
  * @param {boolean} isDemo whether the demo mode is active
  */
 function configureDevices(ctx, cfg, isDemo) {
-  const { store, surveillance, frigate, printer, spotify } = ctx;
+  const { store, surveillance, frigate, motion, printer, spotify } = ctx;
+  const { cameras: camerasOn, printer: printerOn, spotify: spotifyOn } = cfg.modules;
   // the demo cameras need neither Surveillance Station nor Frigate; a pending 2-factor code is used by the
   // next real login
-  if (isDemo) {
+  if (isDemo || !camerasOn) {
     surveillance.configure(null);
     frigate.configure(null);
   } else {
     surveillance.configure(cfg.surveillance, store.takeOtp());
     frigate.configure(cfg.frigate);
   }
-  const { printer: printerOn, spotify: spotifyOn } = cfg.modules;
+  if (!camerasOn) {
+    motion.recent = [];
+  }
   printer.configure(unlessSwitchedOff(printerOn, cfg.octoprint), { demo: printerOn && isDemo, bambu: cfg.bambu });
   spotify.configure(unlessSwitchedOff(spotifyOn, cfg.spotify), { demo: spotifyOn && isDemo });
 }

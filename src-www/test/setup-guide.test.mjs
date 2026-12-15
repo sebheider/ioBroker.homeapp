@@ -13,7 +13,7 @@ import {
 } from '../src/lib/setupGuide.ts';
 
 const draft = (patch = {}) => ({
-  modules: { weather: true, printer: true, spotify: true, mower: true },
+  modules: { weather: true, printer: true, spotify: true, mower: true, cameras: true },
   rooms: [],
   devices: [],
   scenes: [],
@@ -66,7 +66,8 @@ test('the steps follow the chosen systems; demo mode leaves out the home steps; 
 
 test('the choice switches the built-in modules and is remembered; finishing marks the setup as done', () => {
   const chosen = applySystems(draft(), ['weather', 'printer']);
-  assert.deepEqual(chosen.modules, { weather: true, printer: true, spotify: false, mower: false });
+  assert.deepEqual(chosen.modules, { weather: true, printer: true, spotify: false, mower: false, cameras: false });
+  assert.equal(applySystems(draft(), ['cameras']).modules.cameras, true);
   assert.deepEqual(chosen.setup, { completed: false, completedAt: null, systems: ['weather', 'printer'] });
   const done = completeSetup(chosen, new Date('2026-12-10T09:00:00Z'));
   assert.deepEqual(done.setup, { completed: true, completedAt: '2026-12-10T09:00:00.000Z', systems: ['weather', 'printer'] });

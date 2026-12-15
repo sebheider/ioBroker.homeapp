@@ -134,6 +134,12 @@ git push origin main v1.0.1 # the command prints the exact line
 
 Older changes are in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
+### **WORK IN PROGRESS**
+
+#### Added
+
+- **Cameras as a switchable module.** Settings → Modules and the setup assistant now switch the cameras like weather, 3D printer, Spotify and robotic mower (on by default for existing installations). Switched off, the "Cameras" page leaves the menu, Surveillance Station and Frigate are disconnected, motion detection, webhooks and pop-ups stop and the camera API answers that the module is disabled. The overview gives the space free: the energy flow takes the full width and open doors / windows get a slim row of their own in the standard design, the kiosk view drops the camera column (open contacts stay in the status chips), and camera widgets of custom dashboards say that the module is disabled.
+
 ### 1.7.0 (2026-12-15)
 
 #### Added

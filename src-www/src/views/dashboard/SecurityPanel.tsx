@@ -38,6 +38,14 @@ export function HudCamera({ cam }: { cam: CameraInfo }) {
   );
 }
 
+/**
+ * Whether the overview has camera content (pictures or detections): the camera module is on and has cameras or
+ * recent events. Without it the doors / windows need no camera-sized panel.
+ */
+export function useCameraContent() {
+  return useStore((s) => s.config?.modules?.cameras !== false && (s.cameras.length > 0 || s.motion.length > 0));
+}
+
 /** Timeline of the motion events of the last hours; the newest one pulses. */
 function ActivityTimeline({
   events,
@@ -125,8 +133,8 @@ export function SecurityPanel({ contacts, compact = false }: { contacts: Overvie
           ))}
         </div>
       )}
-      {/* kiosk: an empty timeline leaves its room to the cameras */}
-      <ActivityTimeline events={events} now={now} hideEmpty={compact} />
+      {/* kiosk: an empty timeline leaves its room to the cameras; without cameras it has nothing to show */}
+      <ActivityTimeline events={events} now={now} hideEmpty={compact || !cameras.length} />
       {shownContacts.length > 0 && (
         <div className="flex flex-wrap gap-2 mt-3">
           {shownContacts.map(({ d, open }) => (

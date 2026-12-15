@@ -76,7 +76,7 @@ export interface AppConfig {
   /** Shows the simulated sample installation instead of the ioBroker states (preview without own devices). */
   demo: boolean;
   /** Built-in modules: part of the app, they can only be switched off. */
-  modules: { weather: boolean; printer: boolean; spotify: boolean; mower: boolean };
+  modules: { weather: boolean; printer: boolean; spotify: boolean; mower: boolean; cameras: boolean };
   /** Installed external modules: enabled state and the admin's settings; missing with older servers. */
   extensions?: Record<string, ExtensionConfig>;
   surveillance: SurveillanceConfig;

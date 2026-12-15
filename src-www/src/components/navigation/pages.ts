@@ -60,10 +60,10 @@ export interface NavItem {
 }
 
 /**
- * Navigation entries; the settings page is reached through its own button. The weather page can be switched off;
- * Spotify and the printer page only exist while they are set up (or their demo runs), the radar page once a wall
- * display reported its presence radar, the mower page once a robotic mower is configured. Enabled external modules
- * with an own page follow the built-in pages.
+ * Navigation entries; the settings page is reached through its own button. The weather and the camera page can be
+ * switched off; Spotify and the printer page only exist while they are set up (or their demo runs), the radar page
+ * once a wall display reported its presence radar, the mower page once a robotic mower is configured. Enabled
+ * external modules with an own page follow the built-in pages.
  */
 export const navItems = (
   config: AppConfig | null,
@@ -72,11 +72,13 @@ export const navItems = (
   radar: boolean,
   extensions: readonly ExtensionManifest[] = [],
 ): NavItem[] => [
-  ...enabledPages(config?.weather?.enabled !== false, printer, spotify, radar, hasMower(config)).map((page) => ({
-    ...page,
-    label: t(page.label),
-    icon: NAV_ICONS[page.id],
-  })),
+  ...enabledPages(config?.weather?.enabled !== false, printer, spotify, radar, hasMower(config), config?.modules?.cameras !== false).map(
+    (page) => ({
+      ...page,
+      label: t(page.label),
+      icon: NAV_ICONS[page.id],
+    }),
+  ),
   ...extensionPages(extensions, config?.extensions).map((page) => ({ ...page, icon: ICONS[page.icon] ?? Puzzle })),
 ];
 

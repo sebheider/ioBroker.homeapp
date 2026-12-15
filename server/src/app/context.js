@@ -79,14 +79,19 @@ export function createContext({ adapter = null, systemLanguage = '', moduleDir =
    */
   const stateValue = (id) => (isKioskId(id) ? kiosk.states.get(id) : source.states.get(id))?.val;
 
-  /** Cameras as shown in the app (Surveillance Station, Frigate / demo + the user's overrides), see cameras.js. */
+  /**
+   * Cameras as shown in the app (Surveillance Station, Frigate / demo + the user's overrides), see cameras.js;
+   * none while the camera module is switched off.
+   */
   const cameraList = () =>
-    buildCameraList({
-      configured: store.effective.cameras,
-      isDemo: store.isDemo,
-      reported: [...surveillance.cameras, ...frigate.cameras],
-      recentMotion: motion.recent,
-    });
+    store.effective.modules.cameras === false
+      ? []
+      : buildCameraList({
+          configured: store.effective.cameras,
+          isDemo: store.isDemo,
+          reported: [...surveillance.cameras, ...frigate.cameras],
+          recentMotion: motion.recent,
+        });
 
   /** Merges motion signals from all sources (Surveillance Station, webhook, ioBroker states). */
   const motion = new MotionHub(
@@ -143,10 +148,16 @@ export function createContext({ adapter = null, systemLanguage = '', moduleDir =
     getKioskAgents: () => kiosk.list().filter((agent) => kiosk.states.has(`${KIOSK_PREFIX}${agent.id}.co2`)),
   });
 
-  /** Connection state of the Surveillance Station; the demo cameras need none. */
+  /** Connection state of the Surveillance Station; the demo cameras need none (and are gone with the camera module). */
   const surveillanceStatus = () =>
     store.isDemo
-      ? { enabled: true, connected: true, error: null, cameras: store.effective.cameras.length, demo: true }
+      ? {
+          enabled: store.effective.modules.cameras !== false,
+          connected: true,
+          error: null,
+          cameras: store.effective.cameras.length,
+          demo: true,
+        }
       : surveillance.status();
 
   return {

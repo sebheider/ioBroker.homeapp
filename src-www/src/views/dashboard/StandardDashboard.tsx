@@ -14,7 +14,7 @@ import { HeroPanel } from './HeroPanel';
 import { GaugeGrid } from './Gauges';
 import { EnergyPanel } from './EnergyPanel';
 import { MowerPanel } from './MowerPanel';
-import { SecurityPanel } from './SecurityPanel';
+import { SecurityPanel, useCameraContent } from './SecurityPanel';
 import { RoomMatrix } from './RoomMatrix';
 import { ScenePanel } from './ScenePanel';
 import { t } from '../../lib/i18n';
@@ -49,7 +49,7 @@ export function StandardDashboard() {
   const o = useOverview();
   const energy = useEnergy();
   const scenes = useStore((s) => s.config!.scenes);
-  const hasSecurity = useStore((s) => s.cameras.length > 0 || s.motion.length > 0) || o.contacts.length > 0;
+  const hasCameras = useCameraContent();
   const setView = useStore((s) => s.setView);
   const set = useStore((s) => s.set);
   const printing = usePrintOnOverview();
@@ -78,13 +78,20 @@ export function StandardDashboard() {
         <GaugeGrid o={o} energy={energy} />
       </Rise>
 
-      {(hasFlow || hasSecurity) && (
+      {(hasFlow || hasCameras) && (
         <Rise>
-          {/* energy (or the mowing mower) and security side by side on wide screens when both exist */}
-          <div className={`grid gap-4 sm:gap-5 ${hasFlow && hasSecurity ? 'lg:grid-cols-2' : ''}`}>
+          {/* energy (or the mowing mower) and the cameras side by side on wide screens when both exist */}
+          <div className={`grid gap-4 sm:gap-5 ${hasFlow && hasCameras ? 'lg:grid-cols-2' : ''}`}>
             {mower ? <MowerPanel d={mower} /> : energy.enabled && <EnergyPanel energy={energy} />}
-            {hasSecurity && <SecurityPanel contacts={o.contacts} />}
+            {hasCameras && <SecurityPanel contacts={o.contacts} />}
           </div>
+        </Rise>
+      )}
+
+      {/* without camera pictures the doors / windows need only a slim row of their own */}
+      {!hasCameras && o.contacts.length > 0 && (
+        <Rise>
+          <SecurityPanel contacts={o.contacts} />
         </Rise>
       )}
 

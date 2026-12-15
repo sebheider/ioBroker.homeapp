@@ -42,6 +42,8 @@ export function WidgetView({ w, o, energy }: { w: Widget; o: Overview; energy: E
     return <WidgetNote type="printer" text={t('customDashboard.thePrinterModuleIsDisabled')} />;
   if (w.type === 'spotify' && modules?.spotify === false)
     return <WidgetNote type="spotify" text={t('customDashboard.theSpotifyModuleIsDisabled')} />;
+  if (w.type === 'camera' && modules?.cameras === false)
+    return <WidgetNote type="camera" text={t('customDashboard.theCamerasModuleIsDisabled')} />;
   switch (w.type) {
     case 'clock':
       return <ClockWidget o={o} energy={energy} chips={w.options.chips !== false} />;

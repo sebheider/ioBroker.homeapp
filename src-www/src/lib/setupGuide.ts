@@ -316,7 +316,14 @@ export const SYSTEMS: SystemInfo[] = [
     needs: 'setup.needs.weather',
     module: 'weather',
   },
-  { id: 'cameras', label: 'settings.camerasPopUps', description: 'setup.system.cameras', source: 'native', needs: 'setup.needs.cameras' },
+  {
+    id: 'cameras',
+    label: 'settings.camerasPopUps',
+    description: 'setup.system.cameras',
+    source: 'native',
+    needs: 'setup.needs.cameras',
+    module: 'cameras',
+  },
   { id: 'waste', label: 'common.wasteCollection', description: 'setup.system.waste', source: 'native', needs: 'setup.needs.waste' },
   {
     id: 'pushover',

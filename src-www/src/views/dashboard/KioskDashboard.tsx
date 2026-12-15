@@ -10,7 +10,7 @@ import { HeroPanel } from './HeroPanel';
 import { useOverviewGauges, GaugeGrid } from './Gauges';
 import { EnergyPanel } from './EnergyPanel';
 import { MowerPanel } from './MowerPanel';
-import { SecurityPanel } from './SecurityPanel';
+import { SecurityPanel, useCameraContent } from './SecurityPanel';
 import { RoomMatrix } from './RoomMatrix';
 import { ScenePanel } from './ScenePanel';
 
@@ -34,7 +34,8 @@ function KioskPortraitDashboard() {
   const energy = useEnergy();
   const scenes = useStore((s) => s.config!.scenes);
   const reduceEffects = useStore((s) => s.display.kioskReduceEffects);
-  const hasSecurity = useStore((s) => s.cameras.length > 0 || s.motion.length > 0) || o.contacts.length > 0;
+  // open doors / windows are also named by the status chips of the hero; without cameras they need no column
+  const hasSecurity = useCameraContent();
   const hasGauges = useOverviewGauges(o, energy, true).length > 0;
   // while the mower mows, its map takes the place of the energy flow
   const mower = useActiveMower();
@@ -86,7 +87,8 @@ function KioskLandscapeDashboard() {
   const energy = useEnergy();
   const scenes = useStore((s) => s.config!.scenes);
   const reduceEffects = useStore((s) => s.display.kioskReduceEffects);
-  const hasSecurity = useStore((s) => s.cameras.length > 0 || s.motion.length > 0) || o.contacts.length > 0;
+  // open doors / windows are also named by the status chips of the hero; without cameras they need no column
+  const hasSecurity = useCameraContent();
   const printing = usePrintOnOverview();
   const music = useSpotifyOnDashboard();
   // while the mower mows, its map takes the place of the energy flow
