@@ -8,10 +8,14 @@
 import type { ChoiceOption, Device, DeviceType } from './types';
 import { colorSource } from './color.ts';
 
-/** Shows a datapoint or option only while the option `option` has one of `values` (see isShown). */
+/**
+ * Shows a datapoint or option only while the option `option` has one of `values` or, with `orState`,
+ * while that datapoint is set (see isShown).
+ */
 export interface ShowIf {
   option: string;
   values: string[];
+  orState?: string;
 }
 
 /** An ioBroker datapoint a device type can use. */
@@ -78,6 +82,8 @@ export const SENSOR_KINDS: Record<string, SensorKind> = {
 /** Colour datapoints of an RGB light by its colour control (option `colorMode`, see lib/color.ts). */
 const HSV: ShowIf = { option: 'colorMode', values: ['hsv'] };
 const RGB: ShowIf = { option: 'colorMode', values: ['rgb'] };
+// the white channel of RGBW lights uses the range of the red/green/blue channels
+const RGB_OR_WHITE: ShowIf = { ...RGB, orState: 'white' };
 const COMBINED: ShowIf = { option: 'colorMode', values: ['combined'] };
 
 /** All supported device types. */
@@ -132,7 +138,7 @@ export const DEVICE_TYPES: Record<DeviceType, DeviceTypeInfo> = {
         placeholder: '100',
         showIf: HSV,
       },
-      { key: 'rgbMax', label: 'devices.rgbMax', kind: 'number', hint: 'devices.rgbMaxHint', placeholder: '255', showIf: RGB },
+      { key: 'rgbMax', label: 'devices.rgbMax', kind: 'number', hint: 'devices.rgbMaxHint', placeholder: '255', showIf: RGB_OR_WHITE },
       {
         key: 'colorFormat',
         label: 'devices.colorFormat',
@@ -318,6 +324,7 @@ export function optionValue(d: Pick<Device, 'states' | 'options'>, o: OptionFiel
 /** Whether the editor shows a datapoint or option of a device (see ShowIf). */
 export function isShown(d: Pick<Device, 'type' | 'states' | 'options'>, f: StateField | OptionField): boolean {
   if (!f.showIf) return true;
+  if (f.showIf.orState && d.states[f.showIf.orState]) return true;
   const option = DEVICE_TYPES[d.type].options.find((o) => o.key === f.showIf!.option);
   return f.showIf.values.includes(String((option ? optionValue(d, option) : d.options[f.showIf.option]) ?? ''));
 }

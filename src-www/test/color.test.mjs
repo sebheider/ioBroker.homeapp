@@ -1,12 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  colorDims,
   colorLit,
   colorSource,
   colorSwitches,
   colorWrites,
   detectFormat,
   hsvToRgb,
+  offWrites,
   parseColor,
   readColor,
   rgbToHsv,
@@ -96,6 +98,22 @@ test('RGB lights without switch and dimmer are switched by their colour', () => 
   assert.equal(colorSwitches({ type: 'light', states: ids(['color']), options: {} }), false);
 });
 
+test('RGBW lights: a lit white channel counts as on and is switched off with the colour', () => {
+  const d = rgbLight(ids(['red', 'green', 'blue', 'white']));
+  assert.equal(colorLit(d, { red: 0, green: 0, blue: 0, white: 40 }), true);
+  assert.deepEqual(offWrites(d, { red: 0, green: 0, blue: 0, white: 40 }), [
+    ['x.red', 0],
+    ['x.green', 0],
+    ['x.blue', 0],
+    ['x.white', 0],
+  ]);
+  assert.deepEqual(offWrites(rgbLight(ids(['color'])), { color: '10,20,30' }), [['x.color', '0,0,0']]);
+  // the colour encodes the brightness also with an on/off datapoint, not with a dimmer
+  assert.equal(colorDims(rgbLight(ids(['power', 'color']))), true);
+  assert.equal(colorDims(rgbLight(ids(['brightness', 'color']))), false);
+  assert.equal(colorDims(rgbLight(ids(['hue']))), false);
+});
+
 test('the editor shows and saves only the datapoints of the chosen colour control', async () => {
   const { isShown, withoutHidden, DEVICE_TYPES } = await import('../src/lib/deviceTypes.ts');
   const field = (key) => DEVICE_TYPES.rgb.fields.find((f) => f.key === key);
@@ -116,6 +134,16 @@ test('the editor shows and saves only the datapoints of the chosen colour contro
   const rgb = withoutHidden({ ...lamp, options: { ...lamp.options, colorMode: 'rgb' } });
   assert.deepEqual(rgb.states, { power: 'p', red: 'r', green: 'g', blue: 'b' });
   assert.deepEqual(rgb.options, { colorMode: 'rgb', rgbMax: 255 });
+  // the white channel keeps the shared red/green/blue range in the other colour controls
+  const rgbw = { ...lamp, states: { ...lamp.states, white: 'w' } };
+  assert.equal(
+    isShown(
+      rgbw,
+      DEVICE_TYPES.rgb.options.find((o) => o.key === 'rgbMax'),
+    ),
+    true,
+  );
+  assert.deepEqual(withoutHidden(rgbw).options, { hueMax: 360, rgbMax: 255, colorMode: 'hsv' });
   // other types are not touched
   const light = { type: 'light', states: { power: 'p', color: 'c' }, options: {} };
   assert.deepEqual(withoutHidden(light), light);

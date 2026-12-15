@@ -6,11 +6,13 @@ import type { Device } from '../../lib/types';
 import { glowLevel } from '../../lib/iconFx';
 import { clamp, toNum } from '../../lib/format';
 import {
+  colorDims,
   colorLit,
   colorSource,
   colorSwitches,
   colorWrites,
   cssColor,
+  offWrites,
   parseColor,
   readColor,
   rgbToHsv,
@@ -39,20 +41,27 @@ export function LightCard({ d }: { d: Device }) {
   const current = isRgb ? readColor(d, v) : null;
   // RGB lights without on/off and brightness datapoint: the colour switches and dims them
   const viaColor = colorSwitches(d);
-  // last lit colour, restored when such a light is switched on again
+  // last lit colour: dark lights are dimmed up and re-coloured in it
   const lastLit = useRef<Hsv>({ h: 0, s: 0, v: 1 });
   if (current && current.v > 0.004) lastLit.current = current;
+  // colour and white channel while such a light was last on, restored when it is switched on again
+  const lastOn = useRef<{ color: Hsv; white: number } | null>(null);
   const hasDim = Boolean(d.states.brightness) || viaColor;
   // Dimmer-only devices (e.g. Homematic dimmers) have no on/off datapoint: "on" means brightness > 0
   const hasPower = Boolean(d.states.power);
   // RGB lights with a colour but neither switch nor dimmer (e.g. only hue/saturation) count as on
   const on = hasPower ? isOn(v.power) : viaColor ? colorLit(d, v) : d.states.brightness || !isRgb ? toNum(v.brightness) > 0 : true;
+  if (viaColor && on) lastOn.current = { color: current ?? { h: 0, s: 0, v: 0 }, white: toNum(v.white) };
   const bri = viaColor ? Math.round((current?.v ?? 0) * 100) : Math.round((toNum(v.brightness) / max) * 100);
   const write = (pairs: [string, unknown][]) => pairs.forEach(([id, val]) => set(id, val));
   const toggle = (x: boolean) => {
     if (hasPower) set(d.states.power, x);
-    else if (viaColor) write(colorWrites(d, x ? lastLit.current : { ...lastLit.current, v: 0 }, v));
-    else if (d.states.brightness) set(d.states.brightness, x ? max : 0);
+    else if (viaColor && !x) write(offWrites(d, v));
+    else if (viaColor) {
+      const last = lastOn.current ?? { color: lastLit.current, white: 0 };
+      write(colorWrites(d, last.color, v));
+      if (d.states.white && last.white > 0) set(d.states.white, last.white);
+    } else if (d.states.brightness) set(d.states.brightness, x ? max : 0);
   };
   // Scales a 0-100 % slider value to the device range; ranges of 0..1 must stay fractional
   const scale = (p: number) => (max <= 1 ? (Math.round(p) / 100) * max : Math.round((p / 100) * max));
@@ -63,9 +72,9 @@ export function LightCard({ d }: { d: Device }) {
     // dimming up a light that is off also switches it on
     if (hasPower && !on && p > 0) set(d.states.power, true);
   };
-  // a new colour keeps the brightness of colour-dimmed lights (full value if they are dark)
+  // a new colour keeps the brightness its colour encodes (rgb / text without brightness datapoint; full value if dark)
   const setColor = (c: { h: number; s: number }) => {
-    const value = viaColor ? (current && current.v > 0.004 ? current.v : lastLit.current.v || 1) : 1;
+    const value = colorDims(d) ? (current && current.v > 0.004 ? current.v : lastLit.current.v || 1) : 1;
     write(colorWrites(d, { ...c, v: value }, v));
     if (hasPower && !on) set(d.states.power, true);
   };

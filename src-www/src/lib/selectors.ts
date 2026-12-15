@@ -6,7 +6,7 @@ import { isOn, useStore } from './store';
 import { toNum } from './format';
 import { t } from './i18n';
 import type { Device, DeviceType, Room } from './types';
-import { colorLit, colorSwitches, colorWrites, isLightType, readColor } from './color';
+import { colorLit, colorSwitches, isLightType, offWrites } from './color';
 
 /** Empty device list with a stable reference (selectors must not return a new array each time). */
 export const EMPTY_DEVICES: Device[] = [];
@@ -52,7 +52,9 @@ const valuesOf = (d: Device, states: Record<string, { val: unknown } | undefined
 export function isLightOn(d: Device, states: Record<string, { val: unknown }>) {
   if (d.states.power) return isOn(states[d.states.power]?.val);
   if (colorSwitches(d)) return colorLit(d, valuesOf(d, states));
-  // same rule as the light card: numeric strings ("40") count as well
+  // same rule as the light card: RGB lights with neither switch nor dimmer (e.g. only hue/saturation) count as on
+  if (!d.states.brightness && d.type === 'rgb') return true;
+  // numeric strings ("40") count as well
   return toNum(states[d.states.brightness]?.val) > 0;
 }
 
@@ -70,10 +72,7 @@ export const deviceStateIds = (devices: Device[]) => [...new Set(devices.flatMap
 export function switchAllOff(devices: Device[], set: (id: string | undefined, value: unknown) => void) {
   for (const d of devices) {
     if (d.states.power) set(d.states.power, false);
-    else if (colorSwitches(d)) {
-      const vals = valuesOf(d, useStore.getState().states);
-      const color = readColor(d, vals) ?? { h: 0, s: 0, v: 0 };
-      colorWrites(d, { ...color, v: 0 }, vals).forEach(([id, val]) => set(id, val));
-    } else set(d.states.brightness, 0);
+    else if (colorSwitches(d)) offWrites(d, valuesOf(d, useStore.getState().states)).forEach(([id, val]) => set(id, val));
+    else if (d.states.brightness) set(d.states.brightness, 0);
   }
 }

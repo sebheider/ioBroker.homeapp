@@ -170,15 +170,26 @@ export function colorWrites(d: Pick<Device, 'states' | 'options'>, color: Hsv, v
   }
 }
 
+/** Whether a colour (with its value) encodes the brightness: `rgb` / `combined` lights without brightness datapoint. */
+export const colorDims = (d: Pick<Device, 'type' | 'states' | 'options'>) =>
+  d.type === 'rgb' && !d.states.brightness && (colorSource(d) === 'rgb' || colorSource(d) === 'combined');
+
 /**
  * Whether the colour itself switches the light: `rgb` / `combined` lights without on/off and brightness
  * datapoint are off while their colour is black and are dimmed through the value of the colour.
  */
-export const colorSwitches = (d: Pick<Device, 'type' | 'states' | 'options'>) =>
-  d.type === 'rgb' && !d.states.power && !d.states.brightness && (colorSource(d) === 'rgb' || colorSource(d) === 'combined');
+export const colorSwitches = (d: Pick<Device, 'type' | 'states' | 'options'>) => !d.states.power && colorDims(d);
 
-/** Whether the colour of such a light is lit (not black). */
-export const colorLit = (d: Pick<Device, 'states' | 'options'>, vals: Vals) => (readColor(d, vals)?.v ?? 0) > 0.004;
+/** Whether such a light is lit: its colour is not black or its white channel (RGBW) is above zero. */
+export const colorLit = (d: Pick<Device, 'states' | 'options'>, vals: Vals) =>
+  (readColor(d, vals)?.v ?? 0) > 0.004 || (Boolean(d.states.white) && toNum(vals.white) > 0);
+
+/** The writes that switch such a light off: black in its colour format and, for RGBW lights, white 0. */
+export function offWrites(d: Pick<Device, 'states' | 'options'>, vals: Vals): [string, unknown][] {
+  const out = colorWrites(d, { ...(readColor(d, vals) ?? { h: 0, s: 0 }), v: 0 }, vals);
+  if (d.states.white) out.push([d.states.white, 0]);
+  return out;
+}
 
 /** CSS colour of a hue/saturation at full value (for the card tone and the wheel marker). */
 export const cssColor = ({ h, s }: Pick<Hsv, 'h' | 's'>) => formatColor(hsvToRgb({ h, s, v: 1 }), 'hex');

@@ -446,7 +446,11 @@ test('generic sockets and color-only lights do not add invalid or appliance acti
   );
   assert.equal(proposal.devices.find((d) => d.states.power === 'shelly.0.socket.power').type, 'switch');
   assert.equal(proposal.devices.find((d) => d.states.color === 'zigbee.0.rgb.color').type, 'rgb');
-  assert.deepEqual(proposal.scenes.find((s) => s.id === 'alle_lichter_aus').actions, [{ state: 'zigbee.0.light.power', value: false }]);
+  // the colour text lamp is switched off with black, the socket stays out
+  assert.deepEqual(proposal.scenes.find((s) => s.id === 'alle_lichter_aus').actions, [
+    { state: 'zigbee.0.light.power', value: false },
+    { state: 'zigbee.0.rgb.color', value: '#000000' },
+  ]);
 });
 
 test('color lights become RGB lights with hue/saturation and red/green/blue of their channel', async () => {
@@ -493,6 +497,37 @@ test('color lights become RGB lights with hue/saturation and red/green/blue of t
       .actions.map((a) => a.state)
       .sort(),
     ['hue.0.Leiste.on', 'shelly.0.rgbw.on'],
+  );
+});
+
+test('colour-switched RGB lights are part of "all lights off"; a white channel alone sets the range', async () => {
+  const proposal = await discover(
+    installation([
+      { _id: 'x.0.strip', type: 'channel', common: { name: 'Strip' } },
+      state('x.0.strip.red', 'level.color.red', 'number', true, { min: 0, max: 255 }),
+      state('x.0.strip.green', 'level.color.green', 'number', true, { min: 0, max: 255 }),
+      state('x.0.strip.blue', 'level.color.blue', 'number', true, { min: 0, max: 255 }),
+      state('x.0.strip.white', 'level.color.white', 'number', true, { min: 0, max: 255 }),
+      { _id: 'y.0.bulb', type: 'channel', common: { name: 'Bulb' } },
+      state('y.0.bulb.on', 'switch.light', 'boolean', true),
+      state('y.0.bulb.hue', 'level.color.hue', 'number', true, { min: 0, max: 360 }),
+      state('y.0.bulb.white', 'level.color.white', 'number', true, { min: 0, max: 100 }),
+    ]),
+    read,
+  );
+  const strip = byState('x.0.strip.red', proposal.devices);
+  assert.equal(strip?.type, 'rgb');
+  const bulb = byState('y.0.bulb.hue', proposal.devices);
+  assert.equal(bulb.states.white, 'y.0.bulb.white');
+  assert.equal(bulb.options.rgbMax, 100);
+  const off = proposal.scenes.find((s) => s.id === 'alle_lichter_aus').actions;
+  assert.deepEqual(
+    off.filter((a) => a.state.startsWith('x.0.strip')),
+    ['red', 'green', 'blue', 'white'].map((c) => ({ state: `x.0.strip.${c}`, value: 0 })),
+  );
+  assert.deepEqual(
+    off.filter((a) => a.state.startsWith('y.0.bulb')),
+    [{ state: 'y.0.bulb.on', value: false }],
   );
 });
 

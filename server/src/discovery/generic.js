@@ -265,6 +265,10 @@ function colorLight(detected, byId, isTaken = () => false) {
       }
     }
   }
+  const colored = states.hue || states.red || states.green || states.blue || states.color;
+  if (!colored) {
+    delete states.white;
+  }
   const max = (key, fallback) => byId.get(states[key])?.max ?? fallback;
   if (states.brightness) {
     options.brightnessMax = max('brightness', 100);
@@ -275,12 +279,12 @@ function colorLight(detected, byId, isTaken = () => false) {
       options.saturationMax = max('saturation', 100);
     }
   }
-  if (states.red || states.green || states.blue) {
-    options.rgbMax = max('red', 255);
-  }
-  const colored = states.hue || states.red || states.green || states.blue || states.color;
-  if (!colored) {
-    delete states.white;
+  // the white channel of RGBW lights shares this range (only white: its own maximum)
+  if (states.red || states.green || states.blue || states.white) {
+    options.rgbMax = max(
+      ['red', 'green', 'blue', 'white'].find((k) => states[k]),
+      255,
+    );
   }
   return { type: colored ? 'rgb' : 'light', states, options };
 }

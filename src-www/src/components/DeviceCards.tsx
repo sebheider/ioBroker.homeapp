@@ -48,16 +48,15 @@ const DeviceCard = memo(function DeviceCard({ device }: { device: Device }) {
   }
 });
 
+/** Whether a device has a small tile: lights and switches with an on/off or brightness datapoint. */
+export const hasSmallTile = (d: Device) => (isLightType(d.type) || d.type === 'switch') && Boolean(d.states.power || d.states.brightness);
+
 /**
  * Device card in the chosen size: `small` shows lights and switches as small tiles that only
  * switch (all other devices keep their full card).
  */
 export function DeviceCardSized({ device, small }: { device: Device; small: boolean }) {
-  return small && (isLightType(device.type) || device.type === 'switch') && (device.states.power || device.states.brightness) ? (
-    <SmallSwitch d={device} />
-  ) : (
-    <DeviceCard device={device} />
-  );
+  return small && hasSmallTile(device) ? <SmallSwitch d={device} /> : <DeviceCard device={device} />;
 }
 
 /** Device cards wrapped in entrance animations; place inside a `Stagger` or grid container. */
