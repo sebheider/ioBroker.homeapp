@@ -1,7 +1,7 @@
 // Automatic device discovery against a small sample installation (see fixtures/discovery-objects.mjs).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discover } from '../src/discovery.js';
+import { discover, offActions } from '../src/discovery.js';
 import { discoverHue } from '../src/discovery/hue.js';
 import { applyScope, discoveryScopes, normalizeScope } from '../src/discovery/scope.js';
 import { objects, read } from './fixtures/discovery-objects.mjs';
@@ -529,6 +529,15 @@ test('colour-switched RGB lights are part of "all lights off"; a white channel a
     off.filter((a) => a.state.startsWith('y.0.bulb')),
     [{ state: 'y.0.bulb.on', value: false }],
   );
+});
+
+test('"all lights off" writes black in the colour format of the device', () => {
+  const lamp = (colorFormat) => ({ type: 'rgb', states: { color: 'c' }, options: colorFormat ? { colorFormat } : {} });
+  assert.deepEqual(offActions(lamp('csv')), [{ state: 'c', value: '0,0,0' }]);
+  assert.deepEqual(offActions(lamp('css')), [{ state: 'c', value: 'rgb(0,0,0)' }]);
+  assert.deepEqual(offActions(lamp('hexPlain')), [{ state: 'c', value: '000000' }]);
+  assert.deepEqual(offActions(lamp()), [{ state: 'c', value: '#000000' }]);
+  assert.deepEqual(offActions(lamp('toString')), [{ state: 'c', value: '#000000' }]);
 });
 
 test('zigbee colour lights collect hue/saturation and red/green/blue from their colour folders', async () => {

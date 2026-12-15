@@ -62,6 +62,9 @@ const TYPE_ORDER = { light: 0, rgb: 1, switch: 2, thermostat: 3, climate: 4, hea
  * @property {string} locale language of the run
  */
 
+/** Black in the text formats of a colour datapoint (option `colorFormat`, see src-www lib/color.ts). */
+const BLACK = { hex: '#000000', hexPlain: '000000', csv: '0,0,0', css: 'rgb(0,0,0)' };
+
 /**
  * The actions that switch a discovered light off: its on/off datapoint, its brightness, or – for RGB
  * lights switched by their colour (as in the app, see src-www lib/color.ts) – black on the red/green/blue
@@ -70,7 +73,7 @@ const TYPE_ORDER = { light: 0, rgb: 1, switch: 2, thermostat: 3, climate: 4, hea
  * @param {{type: string, states: Record<string, string>, options?: object}} d a discovered device
  * @returns {Array<{state: string, value: unknown}>} the actions, empty if the light cannot be switched
  */
-function offActions(d) {
+export function offActions(d) {
   const s = d.states;
   if (s.power || s.brightness) {
     return [{ state: s.power || s.brightness, value: s.power ? false : 0 }];
@@ -80,7 +83,7 @@ function offActions(d) {
   }
   const out = s.red || s.green || s.blue ? [s.red, s.green, s.blue].filter(Boolean).map((state) => ({ state, value: 0 })) : [];
   if (!out.length && s.color) {
-    out.push({ state: s.color, value: '#000000' });
+    out.push({ state: s.color, value: Object.hasOwn(BLACK, d.options?.colorFormat ?? '') ? BLACK[d.options.colorFormat] : BLACK.hex });
   }
   if (out.length && s.white) {
     out.push({ state: s.white, value: 0 });

@@ -52,6 +52,10 @@ const rangeMax = (v: unknown, fallback: number) => {
   return n > 0 ? n : fallback;
 };
 
+/** A fraction (0…1) in a datapoint range 0…max: whole numbers, but fractional for normalised ranges (max ≤ 1). */
+export const scaleTo = (fraction: number, max: number) =>
+  max <= 1 ? Math.round(fraction * max * 1000) / 1000 : Math.round(fraction * max);
+
 export function hsvToRgb({ h, s, v }: Hsv): Rgb {
   const f = (n: number) => {
     const k = (n + (((h % 360) + 360) % 360) / 60) % 6;
@@ -147,14 +151,14 @@ export function colorWrites(d: Pick<Device, 'states' | 'options'>, color: Hsv, v
   const s = d.states;
   switch (colorSource(d)) {
     case 'hsv': {
-      const out: [string, unknown][] = [[s.hue, Math.round((color.h / 360) * rangeMax(o.hueMax, 360))]];
-      if (s.saturation) out.push([s.saturation, Math.round(clamp(color.s, 0, 1) * rangeMax(o.saturationMax, 100))]);
+      const out: [string, unknown][] = [[s.hue, scaleTo(color.h / 360, rangeMax(o.hueMax, 360))]];
+      if (s.saturation) out.push([s.saturation, scaleTo(clamp(color.s, 0, 1), rangeMax(o.saturationMax, 100))]);
       return out;
     }
     case 'rgb': {
       const max = rangeMax(o.rgbMax, 255);
       const rgb = hsvToRgb(color);
-      const ch = (c: number) => (max === 255 ? c : Math.round((c / 255) * max));
+      const ch = (c: number) => (max === 255 ? c : scaleTo(c / 255, max));
       return (
         [
           [s.red, ch(rgb.r)],

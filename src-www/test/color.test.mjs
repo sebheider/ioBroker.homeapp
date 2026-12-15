@@ -77,6 +77,20 @@ test('hue lights: degrees and saturation in their configured ranges, brightness 
   assert.deepEqual(colorWrites(rgbLight(ids(['hue'])), { h: 10, s: 0.2, v: 1 }), [['x.hue', 10]]);
 });
 
+test('normalised ranges (0…1) are written as fractions', () => {
+  const hsv = rgbLight(ids(['hue', 'saturation']), { hueMax: 1, saturationMax: 1 });
+  assert.deepEqual(colorWrites(hsv, { h: 120, s: 0.4, v: 1 }), [
+    ['x.hue', 0.333],
+    ['x.saturation', 0.4],
+  ]);
+  const rgb = rgbLight(ids(['red', 'green', 'blue']), { rgbMax: 1 });
+  assert.deepEqual(colorWrites(rgb, { h: 0, s: 0.5, v: 1 }), [
+    ['x.red', 1],
+    ['x.green', 0.502],
+    ['x.blue', 0.502],
+  ]);
+});
+
 test('separate channels are scaled to their range', () => {
   const d = rgbLight(ids(['red', 'green', 'blue']), { rgbMax: 100 });
   assert.deepEqual(colorWrites(d, { h: 0, s: 1, v: 0.5 }), [

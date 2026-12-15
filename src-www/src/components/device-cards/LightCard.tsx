@@ -17,6 +17,7 @@ import {
   readColor,
   rgbToHsv,
   sameColor,
+  scaleTo,
   type Hsv,
 } from '../../lib/color';
 import { Modal, Slider, Toggle } from '../ui';
@@ -173,7 +174,7 @@ export function LightCard({ d }: { d: Device }) {
                   <Slider
                     value={Math.round((toNum(v.white) / rgbMax) * 100)}
                     label={t('devices.colorWhite')}
-                    onCommit={(p) => set(d.states.white, Math.round((p / 100) * rgbMax))}
+                    onCommit={(p) => set(d.states.white, scaleTo(p / 100, rgbMax))}
                   />
                 </div>
               )}
