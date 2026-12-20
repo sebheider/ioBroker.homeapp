@@ -10,42 +10,9 @@
  */
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  AppWindow,
-  BatteryLow,
-  Bell,
-  BellRing,
-  Blinds,
-  CheckCheck,
-  ChevronRight,
-  CircleAlert,
-  CloudSunRain,
-  DoorOpen,
-  Droplets,
-  EyeOff,
-  Flame,
-  Footprints,
-  Info,
-  Leaf,
-  Lightbulb,
-  type LucideIcon,
-  Printer,
-  Server,
-  ShieldCheck,
-  Snowflake,
-  Thermometer,
-  Trash2,
-  TriangleAlert,
-  UserRound,
-  Video,
-  Waves,
-  Wind,
-  Zap,
-} from 'lucide-react';
+import { Bell, BellRing, CheckCheck, ChevronRight, CircleAlert, EyeOff, Info, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { isDismissed, needsAck, useStore } from '../lib/store';
 import { SEVERITY, severityRank, systemAlerts } from '../lib/alerts';
-import { alertSource, type AlertSource } from '../lib/alertSources';
-import { LawnMower } from '../lib/icons';
 import { useNow } from '../lib/hooks';
 import { clockTime, timeAgo } from '../lib/format';
 import type { ActiveAlert, Severity } from '../lib/types';
@@ -56,69 +23,6 @@ import { t } from '../lib/i18n';
 function SeverityIcon({ severity, size = 18, className = '' }: { severity: Severity; size?: number; className?: string }) {
   const Icon = severity === 'alarm' ? CircleAlert : severity === 'warning' ? TriangleAlert : Info;
   return <Icon size={size} style={{ color: SEVERITY[severity].color }} className={`shrink-0 ${className}`} />;
-}
-
-/** Symbol and label per notification source. */
-const SOURCE: Record<AlertSource, { icon: LucideIcon; label: string }> = {
-  system: { icon: Server, label: 'settings.system' },
-  camera: { icon: Video, label: 'common.cameras' },
-  waste: { icon: Trash2, label: 'common.wasteCollection' },
-  ventilation: { icon: Wind, label: 'common.ventilation' },
-  weather: { icon: CloudSunRain, label: 'common.weather' },
-  frost: { icon: Snowflake, label: 'notifications.sourceFrost' },
-  temperature: { icon: Thermometer, label: 'common.temperature' },
-  humidity: { icon: Droplets, label: 'common.humidity' },
-  co2: { icon: Leaf, label: 'common.co' },
-  smoke: { icon: Flame, label: 'devices.smokeDetector' },
-  water: { icon: Waves, label: 'devices.waterLeakDetector' },
-  door: { icon: DoorOpen, label: 'devices.door' },
-  window: { icon: AppWindow, label: 'common.window' },
-  motion: { icon: Footprints, label: 'common.motion' },
-  presence: { icon: UserRound, label: 'common.presence' },
-  battery: { icon: BatteryLow, label: 'common.battery' },
-  power: { icon: Zap, label: 'devices.power2' },
-  light: { icon: Lightbulb, label: 'common.lights' },
-  blind: { icon: Blinds, label: 'notifications.sourceBlind' },
-  mower: { icon: LawnMower, label: 'common.lawnMower' },
-  printer: { icon: Printer, label: 'common.n3dPrinter' },
-  generic: { icon: Bell, label: 'notifications.sourceRule' },
-};
-
-const NO_DEVICES: never[] = [];
-
-/** Source of a notification, using the configured devices to recognise the watched datapoint. */
-function useAlertSource(a: ActiveAlert) {
-  const devices = useStore((s) => s.config?.devices) ?? NO_DEVICES;
-  return SOURCE[useMemo(() => alertSource(a, devices), [a, devices])];
-}
-
-/**
- * Small tile with the symbol of the source (temperature, weather, waste, …), tinted in the severity colour;
- * the severity symbol sits in its corner.
- */
-function SourceBadge({ a, size = 'md', className = '' }: { a: ActiveAlert; size?: 'sm' | 'md'; className?: string }) {
-  const source = useAlertSource(a);
-  const color = SEVERITY[a.severity].color;
-  const Icon = source.icon;
-  const small = size === 'sm';
-  return (
-    <span
-      className={`relative shrink-0 grid place-items-center border ${small ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl'} ${className}`}
-      style={{
-        color,
-        background: `color-mix(in srgb, ${color} 16%, transparent)`,
-        borderColor: `color-mix(in srgb, ${color} 35%, transparent)`,
-      }}
-      title={t(source.label)}
-      aria-label={t(source.label)}
-      role="img"
-    >
-      <Icon size={small ? 15 : 18} />
-      <span className="absolute -bottom-1 -right-1 rounded-full bg-[var(--bg2)] p-px leading-none">
-        <SeverityIcon severity={a.severity} size={small ? 10 : 12} />
-      </span>
-    </span>
-  );
 }
 
 /**
@@ -192,19 +96,16 @@ function AckButton({ id, className = '' }: { id: string; className?: string }) {
 /** One entry of the list; a click on the text jumps to its target. */
 function NotificationItem({ a, onOpen, onHide }: { a: ActiveAlert; onOpen?: () => void; onHide?: () => void }) {
   const open = needsAck(a);
-  const source = useAlertSource(a);
   return (
     <div
       className={`glass !rounded-2xl flex flex-wrap sm:flex-nowrap items-start gap-3 p-3 ${SEVERITY[a.severity].tone} ${open ? 'active' : ''}`}
       style={{ borderColor: `color-mix(in srgb, ${SEVERITY[a.severity].color} ${open ? 75 : 40}%, transparent)` }}
     >
-      <SourceBadge a={a} className={open && !a.cleared ? 'anim-breathe' : ''} />
+      <SeverityIcon severity={a.severity} className={open && !a.cleared ? 'anim-breathe' : ''} />
       <button type="button" className="flex-1 min-w-0 text-left" onClick={onOpen} disabled={!onOpen}>
         <div className="font-semibold text-sm leading-tight">{a.name}</div>
         <div className={`text-sm mt-0.5 break-words ${a.cleared ? 'text-muted line-through decoration-1' : 'text-muted'}`}>{a.message}</div>
-        <div className="text-[0.7rem] text-muted mt-1">
-          {t(source.label)} · {statusText(a)}
-        </div>
+        <div className="text-[0.7rem] text-muted mt-1">{statusText(a)}</div>
       </button>
       {onOpen && <ChevronRight size={16} className="text-muted mt-1 shrink-0" />}
       {open && <AckButton id={a.id} />}
@@ -324,7 +225,7 @@ export function AlertBanner() {
             }}
             role={latched ? 'alert' : undefined}
           >
-            <SourceBadge a={a} size="sm" className={latched && !a.cleared ? 'anim-breathe' : ''} />
+            <SeverityIcon severity={a.severity} size={latched ? 18 : 16} className={latched && !a.cleared ? 'anim-breathe' : ''} />
             <button type="button" className="flex-1 min-w-0 text-left" onClick={() => (a.view ? openTarget(a.view, a.room) : show(true))}>
               <span className="block truncate">{barText(a)}</span>
               {latched && <span className="block text-[0.7rem] text-muted truncate">{statusText(a)}</span>}

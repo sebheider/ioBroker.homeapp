@@ -38,8 +38,6 @@ export interface ActiveAlert {
   severity: Severity;
   message: string;
   value: unknown;
-  /** ioBroker state id watched by the rule (missing for generated hints). */
-  state?: string;
   /** Time the alert was raised (ms). */
   since: number;
   view: string | null;

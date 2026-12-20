@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moonAge, moonAppearance, moonLitPath, moonPhase, moonPhaseName, nextMoonPhase } from '../src/lib/moon.ts';
+import { moonAppearance, moonLitPath, moonPhase } from '../src/lib/moon.ts';
 
 test('moon phase cycles from new moon through full moon', () => {
   const newMoon = Date.UTC(2000, 0, 6, 18, 14);
@@ -106,17 +106,4 @@ test('phase, bright limb, lunar axis and horizon orientation match JPL Horizons'
     // near the zenith the parallactic angle amplifies small position errors
     assert.ok(angleDiff(moon.parallacticAngle, parallactic / RAD) < 1.5, `${ref.time} parallactic angle`);
   }
-});
-
-test('phase names and the next full / new moon follow the synodic cycle', () => {
-  const newMoon = Date.UTC(2000, 0, 6, 18, 14);
-  const synodicMonth = 29.530588853 * 24 * 60 * 60 * 1000;
-  assert.equal(moonPhaseName(0.01), 'moon.newMoon');
-  assert.equal(moonPhaseName(0.26), 'moon.firstQuarter');
-  assert.equal(moonPhaseName(0.5), 'moon.fullMoon');
-  assert.equal(moonPhaseName(0.97), 'moon.newMoon');
-  const start = newMoon + synodicMonth * 0.1;
-  assert.ok(Math.abs(nextMoonPhase(start, 0.5) - (newMoon + synodicMonth / 2)) < 1000);
-  assert.ok(Math.abs(nextMoonPhase(start, 0) - (newMoon + synodicMonth)) < 1000);
-  assert.ok(Math.abs(moonAge(start) - 2.953) < 0.01);
 });

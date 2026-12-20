@@ -148,23 +148,6 @@
 .wx-ping {
   animation: wx-ping 2s ease-out infinite;
 }
-/* soft breathing glow behind the large moon (MoonScene) */
-.wx-moon-halo {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: wx-moon-halo 6s ease-in-out infinite;
-}
-@keyframes wx-moon-halo {
-  0%,
-  100% {
-    opacity: 0.75;
-    transform: scale(0.96);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.04);
-  }
-}
 .wx-hail {
   animation: wx-hail 1.1s ease-in infinite;
 }
@@ -228,7 +211,6 @@
   .wx-slide,
   .wx-sparkle,
   .wx-ping,
-  .wx-moon-halo,
   .wx-hail,
   .wx-gust,
   .wx-shiver,

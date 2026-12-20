@@ -1,5 +1,5 @@
 /** Main card of the weather page: condition, temperature, current values, hourly forecast and temperature curve. */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, CloudSun, Droplets, Gauge, MapPin, Sun, Umbrella, Wind } from 'lucide-react';
 import { useStore } from '../../lib/store';
 import { useMedia } from '../../lib/hooks';
@@ -7,8 +7,7 @@ import { num, numOrDash } from '../../lib/format';
 import { compass, describeCode, fmtTime, windWord, type LocalWeather } from '../../lib/weather';
 import type { WeatherData } from '../../lib/api';
 import { AreaChart, Legend, useHistory, type ChartSeries } from '../Charts';
-import { MiniWeatherIcon, showsMoon, WeatherIcon } from '../WeatherIcon';
-import { MoonView } from './MoonView';
+import { MiniWeatherIcon, WeatherIcon } from '../WeatherIcon';
 import { pick, dewPointVal, SrcDot, type Src, type Val } from './shared';
 import { t } from '../../lib/i18n';
 
@@ -176,11 +175,6 @@ export function Hero({ web, local, nowSec, name }: { web: WeatherData | null; lo
   const feels = pick(local.feelsLike, cur?.feelsLike);
   // the symbol is the eye-catcher of the page; on phones it stays small enough to fit next to the temperature
   const iconSize = useMedia('(min-width: 40rem)') ? 160 : 124;
-  const kind = web ? cond.kind : 'partly';
-  const wind = local.windSpeed ?? cur?.wind;
-  const moon = showsMoon(kind, isDay, cur?.code, wind);
-  const [moonOpen, setMoonOpen] = useState(false);
-  const icon = <WeatherIcon kind={kind} isDay={isDay} size={iconSize} code={cur?.code} wind={wind} temp={temp.v} />;
 
   return (
     <div
@@ -189,20 +183,16 @@ export function Hero({ web, local, nowSec, name }: { web: WeatherData | null; lo
     >
       <div className="flex flex-wrap items-center gap-x-8 gap-y-5">
         <div className="flex items-center gap-4 sm:gap-5">
-          {moon ? (
-            <button
-              type="button"
-              className="cursor-zoom-in rounded-3xl transition-transform hover:scale-105 active:scale-95"
-              onClick={() => setMoonOpen(true)}
-              aria-label={t('moon.showLarge')}
-              title={t('moon.showLarge')}
-            >
-              {icon}
-            </button>
-          ) : (
-            <div>{icon}</div>
-          )}
-          <MoonView open={moon && moonOpen} onClose={() => setMoonOpen(false)} />
+          <div>
+            <WeatherIcon
+              kind={web ? cond.kind : 'partly'}
+              isDay={isDay}
+              size={iconSize}
+              code={cur?.code}
+              wind={local.windSpeed ?? cur?.wind}
+              temp={temp.v}
+            />
+          </div>
           <div>
             {name && (
               <div className="text-xs text-muted flex items-center gap-1 mb-0.5">

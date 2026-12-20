@@ -134,13 +134,6 @@ git push origin main v1.0.1 # the command prints the exact line
 
 Older changes are in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
-### **WORK IN PROGRESS**
-
-#### Added
-
-- Notifications show a small symbol of their source (temperature, frost, weather, waste collection, ventilation, door, window, CO₂, power, …), derived from the device of the watched datapoint, keywords and the target page.
-- Weather page: a click on the moon of the weather symbol shows it large in a night sky, with phase, illumination, age and the next full and new moon.
-
 ### 1.7.1 (2026-12-15)
 
 #### Added
