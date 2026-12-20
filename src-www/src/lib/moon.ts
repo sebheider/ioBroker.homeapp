@@ -138,3 +138,32 @@ export function moonLitPath(cx: number, cy: number, r: number, illuminated: numb
   const sweep = terminator >= 0 ? 1 : 0;
   return `M${cx} ${cy - r}A${rx} ${r} 0 0 ${sweep} ${cx} ${cy + r}V${cy + 2 * r}H${cx + 2 * r}V${cy - 2 * r}H${cx}Z`;
 }
+
+/** Names of the eight phases (i18n keys), starting at new moon. */
+export const MOON_PHASE_NAMES = [
+  'moon.newMoon',
+  'moon.waxingCrescent',
+  'moon.firstQuarter',
+  'moon.waxingGibbous',
+  'moon.fullMoon',
+  'moon.waningGibbous',
+  'moon.lastQuarter',
+  'moon.waningCrescent',
+] as const;
+
+/** I18n key of the phase name for a {@link moonPhase} value; each principal phase covers ±1/16 of the cycle. */
+export function moonPhaseName(phase: number): (typeof MOON_PHASE_NAMES)[number] {
+  return MOON_PHASE_NAMES[Math.round(phase * 8) % 8];
+}
+
+/** Age of the moon in days since the last new moon. */
+export function moonAge(now = Date.now()): number {
+  return (moonPhase(now) * SYNODIC_MONTH) / 86400000;
+}
+
+/** Time (ms) of the next mean new moon (`target` 0) or full moon (`target` 0.5) after `now`. */
+export function nextMoonPhase(now: number, target: 0 | 0.5): number {
+  let delta = (target - moonPhase(now)) * SYNODIC_MONTH;
+  if (delta <= 0) delta += SYNODIC_MONTH;
+  return now + delta;
+}
