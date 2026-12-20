@@ -316,7 +316,14 @@ export class AlertMonitor extends EventEmitter {
     for (const [id, a] of this.active) {
       const rule = rules.get(id);
       if (needsAck(a) && rule?.requireAck) {
-        this.active.set(id, { ...a, name: rule.name, severity: rule.severity, view: rule.view || null, room: rule.room || null });
+        this.active.set(id, {
+          ...a,
+          name: rule.name,
+          severity: rule.severity,
+          state: rule.state,
+          view: rule.view || null,
+          room: rule.room || null,
+        });
       } else {
         this.active.delete(id);
       }
@@ -513,6 +520,8 @@ export class AlertMonitor extends EventEmitter {
       id: rule.id,
       name: rule.name,
       severity: rule.severity,
+      // watched datapoint: lets the browser show where the alert comes from (temperature, door, …)
+      state: rule.state,
       message: computedText((locale) => template.replaceAll(VALUE_PLACEHOLDER, formatValue(val, locale))),
       value: val,
       since,

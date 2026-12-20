@@ -12,7 +12,7 @@
 [data-effects='medium'] :is(.glass, .hud) {
   backdrop-filter: blur(10px);
 }
-:is([data-effects='medium'], [data-effects='low']) :is(.hud-core-sweep, .hud-spin, .hud-wave, .anim-float),
+:is([data-effects='medium'], [data-effects='low']) :is(.hud-core-sweep, .hud-spin, .hud-wave, .anim-float, .wx-moon-halo),
 :is([data-effects='medium'], [data-effects='low']) :is(.hud-edge, .glow-pulse)::before,
 :is([data-effects='medium'], [data-effects='low']) .icon-bubble.halo::after {
   animation: none;
