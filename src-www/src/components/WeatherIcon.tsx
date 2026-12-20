@@ -166,7 +166,7 @@ function Star_({ x, y, size, delay = 0 }: { x: number; y: number; size: number; 
  * Moon from a full-moon image with the current phase, bright limb and lunar axis turned to the configured
  * location's horizon. Image: NASA's Scientific Visualization Studio (SVS 5187, public domain), lunar north up.
  */
-function Moon_({ cx, cy, r }: { cx: number; cy: number; r: number }) {
+function Moon_({ cx, cy, r, stars = true }: { cx: number; cy: number; r: number; stars?: boolean }) {
   const id = useId().replaceAll(':', '');
   const discId = `moon-disc-${id}`;
   const litId = `moon-lit-${id}`;
@@ -210,10 +210,61 @@ function Moon_({ cx, cy, r }: { cx: number; cy: number; r: number }) {
         {fullMoon ? surface : lit > 0.002 && <g mask={`url(#${litId})`}>{surface}</g>}
       </g>
       <circle cx={cx} cy={cy} r={r} fill="none" stroke="#cbd5e1" strokeOpacity=".25" strokeWidth=".5" />
-      <Star_ x={cx + starOffset * 1.25} y={cy - starOffset * 0.9} size={starOffset * 0.26} />
-      <Star_ x={cx + starOffset * 0.55} y={cy - starOffset * 1.35} size={starOffset * 0.19} delay={-1.4} />
+      {stars && (
+        <>
+          <Star_ x={cx + starOffset * 1.25} y={cy - starOffset * 0.9} size={starOffset * 0.26} />
+          <Star_ x={cx + starOffset * 0.55} y={cy - starOffset * 1.35} size={starOffset * 0.19} delay={-1.4} />
+        </>
+      )}
     </g>
   );
+}
+
+/** Stars around the large moon: [x, y, size, animation delay] in the 0–100 viewBox of {@link MoonScene}. */
+const SCENE_STARS: [number, number, number, number][] = [
+  [8, 14, 2.2, 0],
+  [20, 6, 1.4, -0.8],
+  [88, 10, 2.6, -1.6],
+  [94, 30, 1.5, -2.3],
+  [6, 46, 1.6, -0.4],
+  [92, 62, 2, -1.1],
+  [12, 82, 2.4, -2.7],
+  [30, 94, 1.3, -1.9],
+  [76, 92, 1.7, -0.6],
+  [96, 88, 1.2, -2.1],
+];
+
+/**
+ * The moon of the weather icon on its own, large and with a ring of twinkling stars (zoomed view of the
+ * weather page). Same phase and orientation as the small moon.
+ */
+export function MoonScene({ size = '100%' }: { size?: number | string }) {
+  return (
+    <svg viewBox="0 0 100 100" width={size} height={size} role="img" aria-hidden className="wx-icon overflow-visible">
+      <defs>
+        <radialGradient id="wx-star-glow">
+          <stop offset="0" stopColor="#f0f9ff" stopOpacity=".95" />
+          <stop offset=".25" stopColor="#bae6fd" stopOpacity=".5" />
+          <stop offset="1" stopColor="#7dd3fc" stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id="wx-moon-halo">
+          <stop offset=".55" stopColor="#e2e8f0" stopOpacity=".28" />
+          <stop offset=".75" stopColor="#93c5fd" stopOpacity=".1" />
+          <stop offset="1" stopColor="#93c5fd" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <circle cx={50} cy={50} r={50} fill="url(#wx-moon-halo)" className="wx-moon-halo" />
+      {SCENE_STARS.map(([x, y, s, delay]) => (
+        <Star_ key={`${x}-${y}`} x={x} y={y} size={s} delay={delay} />
+      ))}
+      <Moon_ cx={50} cy={50} r={34} stars={false} />
+    </svg>
+  );
+}
+
+/** Whether {@link WeatherIcon} shows the moon for these inputs (clear / partly cloudy night, night showers). */
+export function showsMoon(kind: Condition, isDay: boolean, code?: number | null, wind?: number | null) {
+  return !isDay && (kind === 'clear' || kind === 'partly' || weatherExtras(code, wind).showers);
 }
 
 /** Drifting cloud, optionally darker (rain / thunder) and offset. */
