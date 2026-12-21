@@ -134,6 +134,13 @@ git push origin main v1.0.1 # the command prints the exact line
 
 Older changes are in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
+### **WORK IN PROGRESS**
+
+#### Fixed
+
+- **Camera live view and motion pop-up took 5–15 seconds to show a picture.** Every frame of the MJPEG live video reached the browser two frame intervals late: the Surveillance Station sends the boundary of a frame only together with the next frame, and Chrome/Edge show a frame only once the next one begins. Frames are now passed on as soon as they are complete, and until the first one arrives the live view shows the current snapshot instead of an empty frame. This also applies to the 3D printer webcam.
+- Surveillance Station: the live view or pop-up could briefly show the low-resolution picture of the camera tiles, because snapshots were shared regardless of their quality.
+
 ### 1.8.0 (2026-12-21)
 
 #### Added

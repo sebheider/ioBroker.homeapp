@@ -19,6 +19,15 @@ const CAMERA_API = 'SYNO.SurveillanceStation.Camera';
 const CAMERA_API_VERSION = 9;
 /** Stream profile of a snapshot per quality setting of the app. */
 const PROFILE_TYPES = Object.freeze({ high: 0, balanced: 1, low: 2 });
+
+/**
+ * Quality setting of a snapshot: `high`, `balanced` or `low`; anything else counts as `balanced`.
+ *
+ * @param {unknown} quality requested quality (e.g. the `q` of the request)
+ * @returns {'high'|'balanced'|'low'}
+ */
+export const snapshotQuality = (quality) => (Object.hasOwn(PROFILE_TYPES, String(quality)) ? String(quality) : 'balanced');
+
 /** Query of the documented direct MJPEG URL, used when the station does not report a live view path. */
 const DIRECT_STREAM = { api: 'SYNO.SurveillanceStation.VideoStreaming', version: 1, method: 'Stream', format: 'mjpeg' };
 /** Socket idle time of a live stream before it counts as broken. */
@@ -73,7 +82,7 @@ function apiErrorCode(body) {
  * @throws {LocalizedError} when the station delivers no picture
  */
 export function fetchSnapshot(session, id, quality) {
-  const profileType = Object.hasOwn(PROFILE_TYPES, quality) ? PROFILE_TYPES[quality] : PROFILE_TYPES.balanced;
+  const profileType = PROFILE_TYPES[snapshotQuality(quality)];
   return session.withSession(
     async () => {
       const api = session.api(CAMERA_API);

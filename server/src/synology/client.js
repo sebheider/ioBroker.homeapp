@@ -16,7 +16,7 @@
 import { EventEmitter } from 'node:events';
 import { LocalizedError, errorText, tr } from '../i18n/index.js';
 import * as timers from '../util/timers.js';
-import { fetchCameraList, fetchSnapshot, openLiveStream, parseCameraList } from './camera-api.js';
+import { fetchCameraList, fetchSnapshot, openLiveStream, parseCameraList, snapshotQuality } from './camera-api.js';
 import { MotionEventTracker, fetchRecentEvents } from './motion-events.js';
 import { DsmSession } from './session.js';
 
@@ -198,16 +198,20 @@ export class SurveillanceClient extends EventEmitter {
    * @throws {LocalizedError} when the client is not set up or the station delivers no picture
    */
   async snapshot(id, quality = 'balanced') {
-    const cached = this.snapshots.get(id);
+    // one entry per camera and stream profile: a picture of the small tiles must not answer the live view;
+    // unknown qualities count as "balanced", so the cache holds at most three pictures per camera
+    const level = snapshotQuality(quality);
+    const key = `${id}:${level}`;
+    const cached = this.snapshots.get(key);
     if (cached && Date.now() - cached.ts < SNAPSHOT_CACHE_MS) {
       return cached.promise;
     }
-    const promise = fetchSnapshot(this.requireSession(), id, quality);
-    this.snapshots.set(id, { ts: Date.now(), promise });
+    const promise = fetchSnapshot(this.requireSession(), id, level);
+    this.snapshots.set(key, { ts: Date.now(), promise });
     // failures are not cached; only our own entry is removed (a newer request may have replaced it)
     promise.catch(() => {
-      if (this.snapshots.get(id)?.promise === promise) {
-        this.snapshots.delete(id);
+      if (this.snapshots.get(key)?.promise === promise) {
+        this.snapshots.delete(key);
       }
     });
     return promise;

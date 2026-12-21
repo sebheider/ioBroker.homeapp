@@ -44,6 +44,27 @@ test('MjpegParser skips leading garbage and accepts LF-only headers', () => {
   assert.deepEqual(frames[0].body, jpeg(7));
 });
 
+test('MjpegParser passes on a JPEG without Content-Length before the next boundary arrives', () => {
+  // comment segment holding the bytes of an EOI, entropy-coded data with a stuffed 0xFF and a restart marker
+  const picture = (n) => {
+    const x = n.toString(16).padStart(2, '0');
+    return Buffer.from(['ffd8', `fffe0006ffd9${x}0a`, 'ffda0008010100003f00', `${x}ff0034ffd00d`, 'ffd9'].join(''), 'hex');
+  };
+  const part = (n) => Buffer.concat([Buffer.from('--frame\r\nContent-Type: image/jpeg\r\n\r\n'), picture(n), Buffer.from('\r\n')]);
+  const frames = [];
+  const parser = new MjpegParser('frame', (f) => frames.push(f.body));
+  const data = Buffer.concat([part(1), part(2)]);
+  const counts = [];
+  for (const byte of data) {
+    parser.push(Buffer.from([byte]));
+    counts.push(frames.length);
+  }
+  assert.deepEqual(frames, [picture(1), picture(2)]);
+  const lastByte = part(1).length - 3;
+  assert.equal(counts[lastByte - 1], 0, 'not before the picture is complete');
+  assert.equal(counts[lastByte], 1, 'right with its last byte');
+});
+
 /**
  * Fake camera: an MJPEG server whose frames are pushed by the test.
  *
@@ -211,6 +232,31 @@ test('MjpegHub skips frames for a viewer that cannot keep up', async (t) => {
   Object.defineProperty(res, 'writableLength', { value: big.length });
   upstream.write(part(jpeg(3)));
   assert.equal(writes.length, 2, 'the busy viewer skipped the second frame');
+});
+
+test('MjpegHub sends the headers of the next part right after each frame', async (t) => {
+  const upstream = new PassThrough();
+  upstream.headers = { 'content-type': 'multipart/x-mixed-replace; boundary=cam' };
+  const hub = new MjpegHub();
+  t.after(() => hub.closeAll());
+  const join = async () => {
+    const writes = [];
+    const res = Object.assign(new PassThrough(), { writeHead() {}, socket: null, destroyed: false });
+    res.write = (chunk) => (writes.push(Buffer.from(chunk)), true);
+    await hub.attach('cam', async () => upstream, { socket: {} }, res);
+    return () => Buffer.concat(writes).toString('latin1');
+  };
+  const part = (body) => Buffer.concat([Buffer.from(`--cam\r\nContent-Length: ${body.length}\r\n\r\n`), body, Buffer.from('\r\n')]);
+  const early = await join();
+  upstream.write(part(jpeg(1)));
+  const late = await join();
+  upstream.write(part(jpeg(2)));
+
+  // Chromium shows a part only once the headers of the next one arrived
+  const open = `--${BOUNDARY}\r\nContent-Type: image/jpeg\r\n\r\n`;
+  const expected = `${open}${jpeg(1).toString('latin1')}\r\n${open}${jpeg(2).toString('latin1')}\r\n${open}`;
+  assert.equal(early(), expected, 'joined before the first frame');
+  assert.equal(late(), expected, 'joined with the last frame');
 });
 
 test('MjpegHub rejects an upstream that is no multipart stream', async () => {
