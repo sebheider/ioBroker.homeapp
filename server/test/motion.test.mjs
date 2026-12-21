@@ -137,15 +137,18 @@ test('Surveillance Station events: the first poll only records, new ones are cla
 });
 
 /**
- * Fake DSM: API discovery, login (answered by `login`) and the camera list.
+ * Fake DSM: API discovery, login (answered by `login`), the camera list and snapshots (the body names the
+ * stream profile).
  *
  * @param {import('node:test').TestContext} t the test (closes the server when it ends)
  * @param {(params: Record<string, string>) => object} login answers a login request (its parameters)
- * @returns {Promise<{logins: Array<Record<string, string>>, cfg: object}>} the received logins and the
- *   Surveillance Station settings for the fake
+ * @returns {Promise<{logins: Array<Record<string, string>>, snapshots: string[], cfg: object}>} the received
+ *   logins, the stream profiles of the received snapshot requests and the Surveillance Station settings for
+ *   the fake
  */
 async function fakeDsm(t, login) {
   const logins = [];
+  const snapshots = [];
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://dsm');
     let body = '';
@@ -162,6 +165,10 @@ async function fakeDsm(t, login) {
       answer = login(params);
     } else if (params.method === 'List' && params._sid === 'S1') {
       answer = { success: true, data: { cameras: [{ id: 3, newName: 'Hof' }, { id: 4 }] } };
+    } else if (params.method === 'GetSnapshot' && params._sid === 'S1') {
+      snapshots.push(params.profileType);
+      res.setHeader('Content-Type', 'image/jpeg');
+      return res.end(`profile ${params.profileType}`);
     }
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify(answer));
@@ -171,7 +178,7 @@ async function fakeDsm(t, login) {
     server.closeAllConnections();
     server.close();
   });
-  return { logins, cfg: { enabled: true, host: '127.0.0.1', port: server.address().port, account: 'cam', password: 'pw' } };
+  return { logins, snapshots, cfg: { enabled: true, host: '127.0.0.1', port: server.address().port, account: 'cam', password: 'pw' } };
 }
 
 test('SurveillanceClient: a rejected login is a localized status error and stops the retries', async (t) => {
@@ -213,4 +220,19 @@ test('SurveillanceClient: camera list and a 2-factor code that is used only once
     ],
     'the renewal sends the device token instead of the code',
   );
+});
+
+test('SurveillanceClient: snapshots are shared per camera and quality', async (t) => {
+  const dsm = await fakeDsm(t, () => ({ success: true, data: { sid: 'S1' } }));
+  const client = new SurveillanceClient();
+  t.after(() => client.stop());
+  client.configure(dsm.cfg);
+  await once(client, 'status');
+  const picture = async (quality) => String((await client.snapshot('3', quality)).body);
+  assert.equal(await picture('low'), 'profile 2');
+  assert.equal(await picture('high'), 'profile 0', 'the live view does not get the picture of the tiles');
+  assert.equal(await picture('low'), 'profile 2');
+  assert.equal(await picture('unknown'), 'profile 1');
+  assert.equal(await picture('balanced'), 'profile 1');
+  assert.deepEqual(dsm.snapshots, ['2', '0', '1'], 'requests within a second share one picture; unknown qualities are "balanced"');
 });

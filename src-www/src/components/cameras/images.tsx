@@ -139,8 +139,9 @@ function usePageVisible() {
 
 /**
  * Smooth live video: shows the MJPEG stream at `url` (the server shares one camera connection between
- * all viewers). Shows `fallback` (refreshing pictures) if the stream cannot be opened and tries the
- * stream again every 30 s. The connection is closed while the tab is hidden and on unmount.
+ * all viewers). Until the stream delivers its first frame – a Surveillance Station may need seconds for
+ * that – `fallback` (refreshing pictures) is shown, and also when the stream cannot be opened; the stream
+ * is tried again every 30 s then. The connection is closed while the tab is hidden and on unmount.
  */
 export function StreamImage({
   url,
@@ -186,6 +187,8 @@ export function StreamImage({
     const img = ref.current;
     if (!img || failed || !visible) return;
     let alive = true;
+    // every new connection may take a while until its first frame: the pictures bridge that time
+    setLoaded(false);
     const onLoad = () => alive && setLoaded(true);
     const onError = () => alive && setFailed(true);
     img.addEventListener('load', onLoad);
@@ -202,7 +205,6 @@ export function StreamImage({
   if (failed) return <>{fallback}</>;
   return (
     <div className={frameClass(className)}>
-      {!loaded && <div className="skeleton absolute inset-0" />}
       <img
         ref={ref}
         alt=""
@@ -210,6 +212,7 @@ export function StreamImage({
         style={imgStyle}
         draggable={false}
       />
+      {!loaded && <div className="absolute inset-0">{fallback}</div>}
     </div>
   );
 }

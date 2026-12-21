@@ -6,9 +6,13 @@
  * viewers stay connected (browsers give no signal when an MJPEG <img> stream ends, so they could not
  * reconnect themselves). The upstream multipart stream is split into single frames ({@link MjpegParser},
  * also used by the Bambu Lab camera) and every viewer gets them in its own, clean multipart stream:
+ *   - a JPEG is passed on as soon as it is complete, even when its part has no Content-Length: the
+ *     Surveillance Station sends the boundary only together with the next frame,
  *   - viewers that join later start at a frame boundary and see the last frame right away,
  *   - a viewer whose connection is busy skips frames instead of falling behind (no growing delay),
- *   - the boundary follows each frame immediately, so browsers show a frame without waiting for the next one,
+ *   - the boundary and the headers of the next part follow each frame immediately: Chromium shows a part only
+ *     once the headers of the next one arrived, so a frame would otherwise appear one frame interval late (on a
+ *     slow camera stream seconds). The parts therefore carry no Content-Length; browsers split at the boundary,
  *   - `X-Accel-Buffering: no` keeps reverse proxies (nginx) from buffering the stream.
  */
 import { LocalizedError } from './i18n/index.js';
@@ -73,8 +77,72 @@ function findHeaderEnd(buf, from) {
 }
 
 /**
+ * Whether `code` is a restart marker (RST0–RST7); they may appear inside the entropy-coded data of a JPEG.
+ *
+ * @param {number} code byte after 0xFF
+ */
+const isRestart = (code) => code >= 0xd0 && code <= 0xd7;
+
+/**
+ * Position of the marker that ends the entropy-coded data starting at `from`: stuffed bytes (FF 00) and
+ * restart markers belong to the data.
+ *
+ * @param {Buffer} buf buffered stream data
+ * @param {number} from start of the entropy-coded data
+ * @returns {number} position of the marker, or the end of `buf` while it has not arrived yet
+ */
+function entropyEnd(buf, from) {
+  for (let i = from; ; i += 2) {
+    i = buf.indexOf(0xff, i);
+    if (i < 0 || i + 1 >= buf.length) {
+      return buf.length;
+    }
+    if (buf[i + 1] !== 0x00 && !isRestart(buf[i + 1])) {
+      return i;
+    }
+  }
+}
+
+/**
+ * End of the JPEG that starts at `start` (the position after its EOI marker), or -1 while it is incomplete
+ * or when the data is no JPEG. The marker segments are followed by their lengths, so the bytes of an EOI
+ * inside a segment (e.g. of an EXIF thumbnail) do not end the picture early.
+ *
+ * @param {Buffer} buf buffered stream data
+ * @param {number} start position of the picture
+ * @returns {number}
+ */
+function jpegEnd(buf, start) {
+  if (buf[start] !== 0xff || buf[start + 1] !== 0xd8) {
+    return -1;
+  }
+  let i = start + 2;
+  while (i + 3 < buf.length) {
+    const code = buf[i + 1];
+    if (buf[i] !== 0xff || code === 0x00 || code === 0xd8) {
+      return -1; // no marker where one must be: leave the frame to the boundary
+    }
+    if (code === 0xd9) {
+      return i + 2;
+    }
+    if (code === 0xff) {
+      i++; // fill byte in front of a marker
+    } else if (code === 0x01 || isRestart(code)) {
+      i += 2; // markers without a length
+    } else {
+      i += 2 + buf.readUInt16BE(i + 2);
+      if (code === 0xda) {
+        i = entropyEnd(buf, i);
+      }
+    }
+  }
+  // an EOI right at the end of the data (no length field to read behind it)
+  return i + 1 < buf.length && buf[i] === 0xff && buf[i + 1] === 0xd9 ? i + 2 : -1;
+}
+
+/**
  * Splits a multipart (MJPEG) byte stream into frames. Parts with a Content-Length are cut exactly,
- * others end at the next boundary.
+ * a JPEG ends with its EOI marker, others end at the next boundary.
  */
 export class MjpegParser {
   /**
@@ -137,8 +205,8 @@ export class MjpegParser {
   }
 
   /**
-   * End of the body that starts at `bodyStart` and the position of the next part, or null if the body is
-   * not complete yet.
+   * End of the body that starts at `bodyStart` and the position to look for the next part from, or null if
+   * the body is not complete yet.
    *
    * @param {string} headers part headers
    * @param {number} bodyStart position of the body in the buffer
@@ -152,7 +220,9 @@ export class MjpegParser {
     }
     const next = this.buf.indexOf(this.marker, bodyStart);
     if (next < 0) {
-      return null;
+      // cameras that send the boundary only with the next frame would hold back every frame by one interval
+      const end = jpegEnd(this.buf, bodyStart);
+      return end < 0 ? null : { end, next: end };
     }
     let end = next;
     while (end > bodyStart && TRAILING.has(this.buf[end - 1])) {
@@ -163,17 +233,23 @@ export class MjpegParser {
 }
 
 /**
- * One frame as part of the outgoing multipart stream; the next boundary follows right away.
+ * Headers of a part of the outgoing multipart stream.
+ *
+ * @param {string} type content type of the frame
+ * @returns {string}
+ */
+const partHeaders = (type) => `Content-Type: ${type}\r\n\r\n`;
+
+/**
+ * One frame as part of the outgoing multipart stream, followed right away by the boundary and the headers of
+ * the next part (announced with the type of this frame; a camera does not change its picture format).
  *
  * @param {{type: string, body: Buffer}} frame
+ * @param {boolean} [opened] whether the headers of this part were already sent (after the previous frame)
  * @returns {Buffer}
  */
-export function framePart({ type, body }) {
-  return Buffer.concat([
-    Buffer.from(`Content-Type: ${type}\r\nContent-Length: ${body.length}\r\n\r\n`),
-    body,
-    Buffer.from(`\r\n--${BOUNDARY}\r\n`),
-  ]);
+export function framePart({ type, body }, opened = false) {
+  return Buffer.concat([Buffer.from(opened ? '' : partHeaders(type)), body, Buffer.from(`\r\n--${BOUNDARY}\r\n${partHeaders(type)}`)]);
 }
 
 /**
@@ -182,6 +258,8 @@ export function framePart({ type, body }) {
  * @property {Promise<void>} ready settles when the first connection is up (or failed)
  * @property {(import('node:stream').Readable & {destroy: () => void})|null} upstream current upstream
  * @property {Set<import('node:http').ServerResponse>} clients connected viewers
+ * @property {WeakSet<import('node:http').ServerResponse>} opened viewers that already got the headers of
+ *   their next part (all but those that joined before the first frame)
  * @property {number} waiting viewers waiting for `ready`
  * @property {{type: string, body: Buffer}|null} last last frame, sent to viewers that join
  * @property {number} lastAt time of the last frame (stall detection)
@@ -246,6 +324,7 @@ export class MjpegHub {
     res.write(`--${BOUNDARY}\r\n`);
     if (entry.last) {
       res.write(framePart(entry.last));
+      entry.opened.add(res);
     }
     entry.clients.add(res);
     res.on('close', () => {
@@ -269,6 +348,7 @@ export class MjpegHub {
       ready: null,
       upstream: null,
       clients: new Set(),
+      opened: new WeakSet(),
       waiting: 0,
       last: null,
       lastAt: 0,
@@ -381,13 +461,20 @@ export class MjpegHub {
     entry.last = frame;
     entry.lastAt = Date.now();
     entry.delay = 0;
-    let part = null;
+    let first = null;
+    let next = null;
     for (const res of entry.clients) {
       if (res.destroyed || res.writableLength > MAX_QUEUED_BYTES) {
         continue;
       }
-      part ??= framePart(frame);
-      res.write(part);
+      if (entry.opened.has(res)) {
+        next ??= framePart(frame, true);
+        res.write(next);
+      } else {
+        first ??= framePart(frame);
+        res.write(first);
+        entry.opened.add(res);
+      }
     }
   }
 
