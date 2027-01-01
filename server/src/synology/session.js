@@ -64,6 +64,8 @@ export class DsmSession {
     this.agent = cfg.https
       ? new https.Agent({ rejectUnauthorized: Boolean(cfg.verifySsl), keepAlive: true })
       : new http.Agent({ keepAlive: true });
+    /** Agents of addresses the station reports itself (e.g. its MJPEG service on another port and protocol). */
+    this.streamAgents = { 'http:': new http.Agent(), 'https:': new https.Agent({ rejectUnauthorized: Boolean(cfg.verifySsl) }) };
   }
 
   /** Ends the session: drops the keep-alive connections; pending requests are discarded. */
@@ -71,6 +73,7 @@ export class DsmSession {
     this.closed = true;
     this.loginPromise = null;
     this.agent.destroy();
+    Object.values(this.streamAgents).forEach((agent) => agent.destroy());
   }
 
   /** Base URL of DSM, e.g. `http://nas:5000`. */
@@ -113,6 +116,27 @@ export class DsmSession {
       if (post) {
         req.write(body);
       }
+      req.end();
+    });
+  }
+
+  /**
+   * GET request to a complete address the station reported (protocol, host and port as given, e.g. the
+   * MJPEG service of the live view). Open responses end when the session is closed.
+   *
+   * @param {URL} url address including its query
+   * @param {{timeout?: number}} [options] `timeout`: socket idle time in ms
+   * @returns {Promise<import('node:http').IncomingMessage>}
+   * @throws {LocalizedError} when the address is unreachable or does not answer in time
+   */
+  openUrl(url, { timeout = REQUEST_TIMEOUT_MS } = {}) {
+    return new Promise((resolve, reject) => {
+      const lib = url.protocol === 'https:' ? https : http;
+      const req = lib.request(url, { method: 'GET', agent: this.streamAgents[url.protocol], timeout }, resolve);
+      req.on('timeout', () => req.destroy(new LocalizedError('synology.timeout')));
+      req.on('error', (err) => {
+        reject(err instanceof LocalizedError ? err : new LocalizedError('synology.unreachable', { error: err.message }, { cause: err }));
+      });
       req.end();
     });
   }

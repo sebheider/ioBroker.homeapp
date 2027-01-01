@@ -14,7 +14,8 @@
  * that is requested anew for every start) is converted to MJPEG by ffmpeg (the producer of the printer
  * camera, bambu/camera.js). Every camera has one on-demand {@link FrameCamera}: ffmpeg runs while somebody
  * watches (the MjpegHub shares one stream between all browsers) and stops LIVE_IDLE_MS after the last
- * viewer left, on a configuration change and on shutdown.
+ * viewer left, on a configuration change and on shutdown. With `streamSource: 'mjpeg'` the station's own MJPEG
+ * stream (`mjpegHttpPath`, opened with its own protocol and port) is passed on instead, without ffmpeg.
  *
  * Snapshots are cached for about a second and shared by all viewers to keep the load on the NAS small.
  * Some stations keep answering GetSnapshot with the same old picture (the time stamp in the picture does
@@ -30,7 +31,7 @@ import { FrameCamera } from '../bambu/frame-camera.js';
 import { LocalizedError, errorText, tr } from '../i18n/index.js';
 import { clampNumber } from '../util/number.js';
 import * as timers from '../util/timers.js';
-import { fetchCameraList, fetchRtspUrl, fetchSnapshot, parseCameraList, snapshotQuality } from './camera-api.js';
+import { fetchCameraList, fetchRtspUrl, fetchSnapshot, openMjpegStream, parseCameraList, snapshotQuality } from './camera-api.js';
 import { MotionEventTracker, fetchRecentEvents } from './motion-events.js';
 import { DsmSession } from './session.js';
 
@@ -405,19 +406,22 @@ export class SurveillanceClient extends EventEmitter {
   }
 
   /**
-   * Opens the MJPEG live stream of a camera: its RTSP stream converted by ffmpeg (see the file comment).
+   * Opens the MJPEG live stream of a camera: its RTSP stream converted by ffmpeg or, with `streamSource:
+   * 'mjpeg'`, the station's own MJPEG stream (see the file comment).
    * The stream slot is released when the stream closes (the MjpegHub closes it after the last viewer left).
    *
    * @param {string} id camera id
    * @returns {Promise<import('node:stream').Readable & {headers: Record<string, string>}>} multipart stream
    * @throws {LocalizedError} when too many streams are open, the client is not set up, the account may not
-   *   open the live view, the station reports no RTSP address, ffmpeg is missing or delivers no picture
+   *   open the live view, the station reports no RTSP/MJPEG address, ffmpeg is missing or delivers no picture
+   *   or the MJPEG address does not answer
    */
   async openStream(id) {
     if (this.activeStreams >= MAX_STREAMS) {
       throw new LocalizedError('synology.tooManyStreams');
     }
-    const stream = await this.liveCamera(id).openStream();
+    const stream =
+      this.cfg?.streamSource === 'mjpeg' ? await openMjpegStream(this.requireSession(), id) : await this.liveCamera(id).openStream();
     this.activeStreams++;
     stream.on('close', () => this.activeStreams--);
     return stream;

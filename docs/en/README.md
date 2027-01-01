@@ -246,7 +246,7 @@ Every user logged in at the web adapter who may write states – one of their gr
 
 The Synology Surveillance Station is configured in the same section (host, port, account, two-factor code, motion webhooks). Cameras, previews and pop-ups are set up under **Settings → Cameras & pop-ups**.
 
-The live view reads the RTSP stream of the camera and converts it to MJPEG with ffmpeg; ffmpeg must therefore be installed where ioBroker runs (for example in the Docker container), and the account needs the live view privilege for the cameras (otherwise the live view reports missing privileges). Width and frame rate of the live view are set in the same section (default 1280 px, 10 frames per second); every camera uses one ffmpeg process, regardless of the number of viewers.
+The live view reads the RTSP stream of the camera and converts it to MJPEG with ffmpeg; ffmpeg must therefore be installed where ioBroker runs (for example in the Docker container), and the account needs the live view privilege for the cameras (otherwise the live view reports missing privileges). Width and frame rate of the live view are set in the same section (default 1280 px, 10 frames per second); every camera uses one ffmpeg process, regardless of the number of viewers. Alternatively, **Live stream source** can be set to the MJPEG stream of the Surveillance Station: it needs no ffmpeg, but does not answer on many stations (especially with H.265 cameras); width and frame rate do not apply to it.
 
 ### Frigate
 

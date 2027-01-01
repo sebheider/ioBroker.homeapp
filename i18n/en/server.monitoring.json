@@ -50,6 +50,8 @@
   "synology.ipNotAllowed": "Login from this IP address is not allowed",
   "synology.liveViewDenied": "The account may not open the live view of this camera (Surveillance Station privilege profile: live view)",
   "synology.loginFailed": "Login failed (code {code})",
+  "synology.mjpegPathMissing": "The Surveillance Station reports no MJPEG address for this camera",
+  "synology.mjpegUnavailable": "The MJPEG stream of the Surveillance Station does not answer – switch the live stream source to RTSP (ffmpeg) in the settings",
   "synology.noCameras": "The Surveillance Station reports no cameras. Check in DSM whether the account has permission for the cameras (live view).",
   "synology.notConfigured": "The Surveillance Station is not set up",
   "synology.notInstalled": "Surveillance Station is not installed or not active",

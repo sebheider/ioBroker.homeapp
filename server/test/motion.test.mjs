@@ -1,6 +1,6 @@
 // Motion hub: cooldown per camera and kind, pop-up decision, rising edges of ioBroker datapoints;
 // Surveillance Station: event classification, login, camera list, snapshots and the RTSP live streams
-// (converted by a fake ffmpeg) against a fake DSM.
+// (converted by a fake ffmpeg) or the station's own MJPEG stream against a fake DSM.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
@@ -9,7 +9,7 @@ import { PassThrough } from 'node:stream';
 import { MotionHub, normalizeKind } from '../src/motion.js';
 import { kindPopupAllowed } from '../src/popup-rules.js';
 import { SurveillanceClient } from '../src/synology.js';
-import { fetchRtspUrl, rtspAddress } from '../src/synology/camera-api.js';
+import { fetchRtspUrl, mjpegAddress, rtspAddress } from '../src/synology/camera-api.js';
 import { liveProducer } from '../src/synology/client.js';
 import { MotionEventTracker } from '../src/synology/motion-events.js';
 import { DsmSession } from '../src/synology/session.js';
@@ -466,4 +466,80 @@ test('SurveillanceClient: without an RTSP picture the station snapshot is used w
   assert.equal(String((await client.snapshot('3', 'high')).body), 'old picture');
   assert.equal(liveViews, tried, 'the stream is not tried again right away');
   assert.equal(ffmpeg.runs.length, 0);
+});
+
+test('mjpegAddress: keeps protocol, port and stream key, fixes a localhost and adds the session id', () => {
+  const raw = `https://192.168.10.10:50000/webapi/entry.cgi?api=SYNO.SurveillanceStation.Stream.VideoStreaming&StmKey="${STREAM_KEY}"`;
+  const url = mjpegAddress(raw, 'nas', 'S1');
+  assert.equal(url.origin, 'https://192.168.10.10:50000', 'not the origin of the Web API');
+  assert.equal(url.searchParams.get('StmKey'), `"${STREAM_KEY}"`);
+  assert.equal(url.searchParams.get('_sid'), 'S1');
+  assert.equal(mjpegAddress(`${raw}&_sid=OWN`, 'nas', 'S1').searchParams.get('_sid'), 'OWN', 'a reported session id stays');
+  assert.equal(mjpegAddress('http://localhost:50000/x', 'nas.local', null).host, 'nas.local:50000');
+  for (const bad of [undefined, '', 'rtsp://nas/x', 'not a url']) {
+    assert.throws(() => mjpegAddress(bad, 'nas', 'S1'), { message: 'The Surveillance Station reports no MJPEG address for this camera' });
+  }
+});
+
+/**
+ * Fake MJPEG service of the station on its own port.
+ *
+ * @param {import('node:test').TestContext} t test context (closes the server afterwards)
+ * @param {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void} handler
+ * @returns {Promise<{port: number, requests: URL[]}>}
+ */
+async function fakeMjpegService(t, handler) {
+  const requests = [];
+  const server = http.createServer((req, res) => {
+    requests.push(new URL(req.url, 'http://x'));
+    handler(req, res);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { port: server.address().port, requests };
+}
+
+test('SurveillanceClient: with streamSource "mjpeg" the station\'s MJPEG address is opened with its own port', async (t) => {
+  const service = await fakeMjpegService(t, (_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'multipart/x-mixed-replace; boundary=syno' });
+    res.write('--syno\r\nContent-Type: image/jpeg\r\n\r\n');
+  });
+  const liveView = (params) => ({
+    success: true,
+    data: [{ id: Number(params.idList), mjpegHttpPath: `http://localhost:${service.port}/webapi/entry.cgi?StmKey="${STREAM_KEY}"` }],
+  });
+  const dsm = await fakeDsm(t, () => ({ success: true, data: { sid: 'S1' } }), { liveView });
+  const ffmpeg = fakeFfmpeg();
+  const client = new SurveillanceClient({ spawn: ffmpeg.spawn });
+  t.after(() => client.stop());
+  client.configure({ ...dsm.cfg, streamSource: 'mjpeg' });
+  await once(client, 'status');
+  const stream = await client.openStream('3');
+  assert.match(stream.headers['content-type'], /boundary=syno/);
+  assert.equal(service.requests[0].searchParams.get('StmKey'), `"${STREAM_KEY}"`);
+  assert.equal(service.requests[0].searchParams.get('_sid'), 'S1');
+  assert.equal(ffmpeg.runs.length, 0, 'no ffmpeg');
+  assert.equal(client.activeStreams, 1);
+  client.stop();
+  await until(() => client.activeStreams === 0);
+});
+
+test('SurveillanceClient: an MJPEG address without a stream is a clear error without the stream key', async (t) => {
+  const service = await fakeMjpegService(t, (_req, res) => res.writeHead(200, { 'Content-Type': 'text/html' }).end('no'));
+  const liveView = () => ({ success: true, data: [{ id: 3, mjpegHttpPath: `http://127.0.0.1:${service.port}/s?StmKey=${STREAM_KEY}` }] });
+  const dsm = await fakeDsm(t, () => ({ success: true, data: { sid: 'S1' } }), { liveView });
+  const client = new SurveillanceClient();
+  t.after(() => client.stop());
+  client.configure({ ...dsm.cfg, streamSource: 'mjpeg' });
+  await once(client, 'status');
+  const err = await client.openStream('3').then(
+    () => assert.fail('no stream expected'),
+    (e) => e,
+  );
+  assert.match(err.message, /MJPEG stream of the Surveillance Station does not answer/);
+  assert.doesNotMatch(err.message, new RegExp(STREAM_KEY));
+  assert.equal(client.activeStreams, 0);
 });
