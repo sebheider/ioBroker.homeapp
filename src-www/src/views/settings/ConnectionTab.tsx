@@ -88,12 +88,32 @@ export function ConnectionTab({ draft, setDraft, webhookToken, only }: TabProps 
               <select
                 className="field"
                 value={ss.streamSource ?? 'rtsp'}
-                onChange={(e) => setSs({ streamSource: e.target.value === 'mjpeg' ? 'mjpeg' : 'rtsp' })}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  if (value === 'rtsp' || value === 'mjpeg' || value === 'video') setSs({ streamSource: value });
+                }}
               >
+                <option value="video">{t('settings.connection.liveStreamSourceVideo')}</option>
                 <option value="rtsp">{t('settings.connection.liveStreamSourceRtsp')}</option>
                 <option value="mjpeg">{t('settings.connection.liveStreamSourceMjpeg')}</option>
               </select>
             </Field>
+            {ss.streamSource === 'video' && (
+              <Field label={t('settings.connection.videoFallback')} hint={t('settings.connection.videoFallbackHint')}>
+                <select
+                  className="field"
+                  value={ss.videoFallback ?? 'snapshot'}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    if (value === 'snapshot' || value === 'rtsp' || value === 'none') setSs({ videoFallback: value });
+                  }}
+                >
+                  <option value="snapshot">{t('settings.connection.videoFallbackSnapshot')}</option>
+                  <option value="rtsp">{t('settings.connection.videoFallbackRtsp')}</option>
+                  <option value="none">{t('settings.connection.videoFallbackNone')}</option>
+                </select>
+              </Field>
+            )}
             <Field label={t('settings.connection.liveStreamWidth')} hint={t('settings.connection.liveStreamWidthHint')}>
               <NumInput value={ss.streamWidth} onChange={(v) => setSs({ streamWidth: v ?? 1280 })} />
             </Field>

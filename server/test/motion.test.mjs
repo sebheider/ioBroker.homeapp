@@ -447,6 +447,20 @@ test('SurveillanceClient: a snapshot the station keeps repeating is taken from t
   assert.equal(dsm.snapshots.length, requests, 'the station is not asked while it repeats its picture');
 });
 
+test('SurveillanceClient: native video mode does not start ffmpeg for repeated snapshots', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const dsm = await fakeDsm(t, () => ({ success: true, data: { sid: 'S1' } }), { snapshot: () => 'old picture', liveView: LIVE_VIEW });
+  const ffmpeg = fakeFfmpeg();
+  const client = new SurveillanceClient({ spawn: ffmpeg.spawn });
+  t.after(() => client.stop());
+  client.configure({ ...dsm.cfg, streamSource: 'video', videoFallback: 'snapshot' });
+  await once(client, 'status');
+  await client.snapshot('3');
+  t.mock.timers.tick(6000);
+  assert.equal(String((await client.snapshot('3')).body), 'old picture');
+  assert.equal(ffmpeg.runs.length, 0);
+});
+
 test('SurveillanceClient: without an RTSP picture the station snapshot is used without waiting on the stream again', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
   let liveViews = 0;

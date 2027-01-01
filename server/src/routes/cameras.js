@@ -5,6 +5,7 @@
  *
  *   GET /api/cameras               cameras as shown in the app (see cameras.js)
  *   GET /api/cameras/:id/snapshot  current picture; `?q=high|balanced|low` selects the stream profile
+ *   GET /api/cameras/:id/video     native Surveillance Station video, relayed without server-side decoding
  *   GET /api/cameras/:id/stream    MJPEG live stream, shared by all viewers of a camera (see mjpeg.js); for
  *                                  the Surveillance Station the RTSP stream converted by ffmpeg
  *                                  (synology/client.js)
@@ -56,6 +57,32 @@ export function registerCameraRoutes(app, { store, demo, surveillance, frigate =
       await streams.attach(`camera:${id}`, () => sourceOf(id).openStream(id), req, res);
     } catch (err) {
       sendError(res, err);
+    }
+  });
+
+  app.get('/api/cameras/:id/video', async (req, res) => {
+    if (store.isDemo || frigate?.owns(req.params.id)) {
+      return fail(res, 404, 'cameras.noLiveStreamInDemo');
+    }
+    let disconnected = false;
+    res.on('close', () => {
+      disconnected = true;
+    });
+    try {
+      const stream = await surveillance.openVideo(String(req.params.id));
+      if (disconnected) {
+        stream.destroy();
+        return;
+      }
+      res.set({ 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+      res.on('close', () => stream.destroy());
+      stream.on('error', () => res.destroy());
+      stream.on('close', () => res.end());
+      stream.pipe(res);
+    } catch (err) {
+      if (!disconnected) {
+        sendError(res, err);
+      }
     }
   });
 }

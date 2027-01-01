@@ -133,7 +133,8 @@ export const defaults = () => ({
     deviceId: '', // device token issued by DSM after a successful 2-factor login
     verifySsl: false,
     pollSeconds: 5,
-    streamSource: 'rtsp', // live streams: 'rtsp' (converted by ffmpeg) or 'mjpeg' (the station's own MJPEG stream)
+    streamSource: 'rtsp', // 'video' (native browser video), 'rtsp' (ffmpeg), or 'mjpeg' (station's MJPEG)
+    videoFallback: 'snapshot', // fallback when native video is unavailable: snapshot, rtsp, or none
     streamWidth: 1280, // live streams: RTSP converted by ffmpeg to MJPEG of this width (pixels) …
     streamFps: 10, // … and frame rate, see synology/client.js
     motionCooldownSeconds: 60,

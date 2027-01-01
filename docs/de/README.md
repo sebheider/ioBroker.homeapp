@@ -250,7 +250,13 @@ Bedienen darf jeder am web-Adapter angemeldete Benutzer, der Datenpunkte schreib
 
 Die Synology Surveillance Station richtest du im selben Bereich ein (Host, Port, Konto, Zwei-Faktor-Code, Bewegungs-Webhooks). Kameras, Vorschauen und Einblendungen stellst du unter **Einstellungen → Kameras & Einblendungen** ein.
 
-Das Livebild liest den RTSP-Stream der Kamera und wandelt ihn mit ffmpeg in MJPEG um; ffmpeg muss daher dort installiert sein, wo ioBroker läuft (zum Beispiel im Docker-Container), und das Konto braucht das Recht zur Live-Ansicht der Kameras (sonst meldet das Livebild fehlende Rechte). Breite und Bildrate des Livebilds stellst du im selben Bereich ein (Standard 1280 px, 10 Bilder pro Sekunde); jede Kamera nutzt einen ffmpeg-Prozess, unabhängig von der Zahl der Betrachter. Alternativ lässt sich die **Quelle des Livebilds** auf den MJPEG-Stream der Surveillance Station stellen: Er braucht kein ffmpeg, antwortet aber auf vielen Stationen nicht (vor allem bei H.265-Kameras); Breite und Bildrate gelten für ihn nicht.
+Unter **Quelle des Livebilds** stehen drei Verfahren zur Wahl. Das Konto benötigt jeweils das Recht zur Live-Ansicht der Kameras:
+
+- **Synology Video (ohne ffmpeg)**: Die Surveillance Station liefert das Video direkt; der Browser dekodiert es. Stelle in Surveillance Station unter IP-Kamera → Bearbeiten → Video das verwendete Kameraprofil auf H.264. H.265 funktioniert nur, wenn der Browser den Codec unterstützt. Die App wandelt das Video nicht um; Breite und Bildrate der RTSP-Einstellung gelten nicht. Pro Betrachter wird eine Verbindung geöffnet.
+- **RTSP über ffmpeg**: Der Server wandelt den RTSP-Stream in MJPEG um. ffmpeg muss dort installiert sein, wo ioBroker läuft (z. B. im Docker-Container); die Umwandlung benötigt CPU-Leistung. Breite und Bildrate sind einstellbar (Standard 1280 px und 10 fps). Eine Kamera teilt ihren ffmpeg-Prozess zwischen den Betrachtern.
+- **MJPEG der Surveillance Station**: benötigt kein ffmpeg, kann aber langsam sein oder nicht antworten, insbesondere bei H.265. Breite und Bildrate der RTSP-Einstellung gelten nicht.
+
+Für Synology Video lässt sich der Rückfall auswählen: **Standbilder** (ohne ffmpeg, möglicherweise veraltet), **RTSP über ffmpeg** (höhere CPU-Last) oder **kein Rückfall** (Fehleranzeige). Die App versucht Video anschließend regelmäßig erneut. Bestehende Einstellungen bleiben erhalten.
 
 ### Frigate
 

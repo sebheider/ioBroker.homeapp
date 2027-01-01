@@ -246,7 +246,13 @@ Every user logged in at the web adapter who may write states – one of their gr
 
 The Synology Surveillance Station is configured in the same section (host, port, account, two-factor code, motion webhooks). Cameras, previews and pop-ups are set up under **Settings → Cameras & pop-ups**.
 
-The live view reads the RTSP stream of the camera and converts it to MJPEG with ffmpeg; ffmpeg must therefore be installed where ioBroker runs (for example in the Docker container), and the account needs the live view privilege for the cameras (otherwise the live view reports missing privileges). Width and frame rate of the live view are set in the same section (default 1280 px, 10 frames per second); every camera uses one ffmpeg process, regardless of the number of viewers. Alternatively, **Live stream source** can be set to the MJPEG stream of the Surveillance Station: it needs no ffmpeg, but does not answer on many stations (especially with H.265 cameras); width and frame rate do not apply to it.
+Choose one of three **Live stream sources**. The account needs the live-view privilege for the cameras in all cases:
+
+- **Synology video (without ffmpeg)**: Surveillance Station supplies the video directly and the browser decodes it. In Surveillance Station, set the camera profile to H.264 under IP Camera → Edit → Video. H.265 works only if the browser supports the codec. The server does not convert the video; the RTSP width and frame-rate settings do not apply. Each viewer opens one upstream connection.
+- **RTSP via ffmpeg**: The server converts RTSP to MJPEG. ffmpeg must be installed where ioBroker runs (for example in the Docker container); conversion uses CPU. Width and frame rate are adjustable (defaults: 1280 px and 10 fps). A camera shares one ffmpeg process between viewers.
+- **MJPEG of the Surveillance Station**: no ffmpeg is needed, but the stream can be slow or unresponsive, especially with H.265. RTSP width and frame-rate settings do not apply.
+
+For Synology video, choose a fallback: **snapshots** (no ffmpeg, but they may be stale), **RTSP via ffmpeg** (higher CPU use), or **no fallback** (an error is shown). The app retries video periodically. Existing settings remain unchanged.
 
 ### Frigate
 

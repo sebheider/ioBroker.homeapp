@@ -9,7 +9,8 @@
  * emitted as `deviceId` and stored by the configuration. The camera routes (routes/cameras.js) fetch
  * snapshots and open live streams through the client.
  *
- * Live streams: the MJPEG addresses of the station often answer with neither headers nor pictures (e.g. for
+ * Live streams: `streamSource: 'video'` relays the station's native video to the browser without conversion.
+ * The MJPEG addresses of the station often answer with neither headers nor pictures (e.g. for
  * H.265 cameras), so the RTSP stream of the live view (`rtspPath` of GetLiveViewPath, with a stream key
  * that is requested anew for every start) is converted to MJPEG by ffmpeg (the producer of the printer
  * camera, bambu/camera.js). Every camera has one on-demand {@link FrameCamera}: ffmpeg runs while somebody
@@ -21,6 +22,7 @@
  * Some stations keep answering GetSnapshot with the same old picture (the time stamp in the picture does
  * not move): a picture that stays byte for byte the same for STALE_AFTER_MS is taken from the RTSP stream
  * instead for a while (a live camera never delivers two identical JPEGs, the sensor noise alone differs).
+ * In native video mode snapshots stay with the station, so a repeated picture does not start ffmpeg.
  * The connection itself (transport, API discovery, login) is a {@link DsmSession}; every configuration gets
  * a new one, so requests of an outdated configuration cannot overwrite the state of the current one.
  */
@@ -34,6 +36,7 @@ import * as timers from '../util/timers.js';
 import { fetchCameraList, fetchRtspUrl, fetchSnapshot, openMjpegStream, parseCameraList, snapshotQuality } from './camera-api.js';
 import { MotionEventTracker, fetchRecentEvents } from './motion-events.js';
 import { DsmSession } from './session.js';
+import { openVideoStream } from './video.js';
 
 /** Upper bound of concurrently converted live streams (each one is an ffmpeg process decoding the camera). */
 const MAX_STREAMS = 4;
@@ -153,6 +156,7 @@ export class SurveillanceClient extends EventEmitter {
     /** @type {Map<string, FrameCamera>} camera id -> live pictures converted from RTSP (created on demand) */
     this.liveCameras = new Map();
     this.activeStreams = 0;
+    this.videoStreams = new Set();
     this.timers = [];
     /** An event poll is in flight (the poll interval can be shorter than the request timeout). */
     this.polling = false;
@@ -188,6 +192,10 @@ export class SurveillanceClient extends EventEmitter {
 
   /** Stops all timers, ends the live streams (ffmpeg) and closes the connection of the current configuration. */
   stop() {
+    for (const stream of this.videoStreams) {
+      stream.destroy();
+    }
+    this.videoStreams.clear();
     for (const camera of this.liveCameras.values()) {
       camera.close();
     }
@@ -343,6 +351,9 @@ export class SurveillanceClient extends EventEmitter {
       }
     }
     const snapshot = await fetchSnapshot(session, id, level);
+    if (this.cfg?.streamSource === 'video') {
+      return snapshot;
+    }
     if (session !== this.session) {
       return snapshot;
     }
@@ -420,11 +431,42 @@ export class SurveillanceClient extends EventEmitter {
     if (this.activeStreams >= MAX_STREAMS) {
       throw new LocalizedError('synology.tooManyStreams');
     }
+
     const stream =
       this.cfg?.streamSource === 'mjpeg' ? await openMjpegStream(this.requireSession(), id) : await this.liveCamera(id).openStream();
     this.activeStreams++;
     stream.on('close', () => this.activeStreams--);
     return stream;
+  }
+
+  /**
+   * Opens a native video stream without decoding or converting it on the server.
+   *
+   * @param {string} id camera id
+   * @returns {Promise<import('node:stream').PassThrough>}
+   */
+  async openVideo(id) {
+    if (this.activeStreams >= MAX_STREAMS) {
+      throw new LocalizedError('synology.tooManyStreams');
+    }
+    const session = this.requireSession();
+    this.activeStreams++;
+    try {
+      const stream = await openVideoStream(session, id);
+      if (session !== this.session) {
+        stream.destroy();
+        throw new LocalizedError('synology.videoUnavailable');
+      }
+      this.videoStreams.add(stream);
+      stream.on('close', () => {
+        this.videoStreams.delete(stream);
+        this.activeStreams--;
+      });
+      return stream;
+    } catch (err) {
+      this.activeStreams--;
+      throw err;
+    }
   }
 
   /**

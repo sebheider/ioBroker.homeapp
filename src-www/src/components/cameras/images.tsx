@@ -1,7 +1,8 @@
 /** Camera pictures: refreshing snapshots, the smooth MJPEG live stream and the live picture combining both. */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { CameraOff } from 'lucide-react';
-import { snapshotPath, streamUrl, type SnapshotQuality } from '../../lib/api';
+import { snapshotPath, streamUrl, videoUrl, type SnapshotQuality } from '../../lib/api';
+import { playSynologyVideo } from '../../lib/synologyVideo';
 import { useStore } from '../../lib/store';
 import { t } from '../../lib/i18n';
 
@@ -232,11 +233,67 @@ export function LiveImage({
   seconds?: number;
   quality?: SnapshotQuality;
 }) {
+  const source = useStore((s) => s.config?.surveillance.streamSource);
+  const fallback = useStore((s) => s.config?.surveillance.videoFallback ?? 'snapshot');
+  if (source === 'video' && !id.startsWith('frigate-')) {
+    const pictures = <SnapshotImage id={id} seconds={seconds} quality={quality} className={className} />;
+    const failed =
+      fallback === 'rtsp' ? (
+        <StreamImage url={streamUrl(id)} fallback={pictures} className={className} />
+      ) : fallback === 'snapshot' ? (
+        pictures
+      ) : (
+        <div className={`grid place-items-center bg-black text-muted ${className}`}>{t('cameras.connectionLost')}</div>
+      );
+    return <VideoImage url={videoUrl(id)} fallback={failed} waiting={pictures} className={className} />;
+  }
   return (
     <StreamImage
       url={streamUrl(id)}
       fallback={<SnapshotImage id={id} seconds={seconds} quality={quality} className={className} />}
       className={className}
     />
+  );
+}
+
+function VideoImage({ url, fallback, waiting, className }: { url: string; fallback: ReactNode; waiting: ReactNode; className: string }) {
+  const visible = usePageVisible();
+  const ref = useRef<HTMLVideoElement>(null);
+  const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    setFailed(false);
+    setLoaded(false);
+  }, [url]);
+  useEffect(() => {
+    if (!failed) return;
+    const timer = setTimeout(() => {
+      setFailed(false);
+      setAttempt((n) => n + 1);
+    }, STREAM_RETRY_MS);
+    return () => clearTimeout(timer);
+  }, [failed]);
+  useEffect(() => {
+    const video = ref.current;
+    if (!visible || failed || !video) return;
+    setLoaded(false);
+    if (typeof MediaSource === 'undefined') {
+      setFailed(true);
+      return;
+    }
+    return playSynologyVideo(
+      video,
+      url,
+      () => setLoaded(true),
+      () => setFailed(true),
+    );
+  }, [url, visible, failed, attempt]);
+  if (failed) return <>{fallback}</>;
+  return (
+    <div className={frameClass(className)}>
+      <video ref={ref} muted playsInline className="w-full h-full object-cover" />
+      {!loaded && <div className="absolute inset-0">{waiting}</div>}
+    </div>
   );
 }

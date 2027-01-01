@@ -70,6 +70,7 @@
   "synology.tooManyStreams": "Zu viele gleichzeitige Streams",
   "synology.unexpectedResponse": "Unerwartete Antwort der Synology (HTTP {status})",
   "synology.unreachable": "Synology nicht erreichbar: {error}",
+  "synology.videoUnavailable": "Der Videostream der Surveillance Station ist nicht erreichbar",
   "synology.wrongCredentials": "Benutzername oder Passwort falsch",
   "weather.serviceError": "Wetterdienst antwortet mit Fehler {status}"
 }

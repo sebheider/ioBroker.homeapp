@@ -134,6 +134,10 @@ git push origin main v1.0.1 # the command prints the exact line
 
 ### 1.8.2 (2027-01-01)
 
+#### Added
+
+- **Surveillance Station video without ffmpeg.** Under Settings → Connections & access, select “Synology video” for browser-decoded live video. Set the camera's Surveillance Station video profile to H.264; H.265 also requires browser codec support. The server relays the native video without decoding it, so RTSP width and frame-rate settings do not apply. If video cannot be played, choose snapshots (which may be stale), RTSP via ffmpeg (higher CPU use), or no fallback; video is retried automatically. Existing installations retain their selected source. Native video uses one upstream connection per viewer; the Surveillance Station live-view permission is required.
+
 #### Fixed
 
 - **Surveillance Station live view did not run smoothly or not at all.** The MJPEG address of the live view (`mjpegHttpPath`) often does not answer (for example with H.265 cameras). The live view now reads the camera's RTSP stream (`rtspPath` of GetLiveViewPath, with a new stream key for every start) over TCP with ffmpeg and converts it to MJPEG (1280 px wide, 10 frames per second, no audio; adjustable under Settings → Connections & access). All viewers of a camera share one ffmpeg process, which ends shortly after the last viewer leaves; stream keys are not logged. ffmpeg must be installed where ioBroker runs, and the account needs the live view privilege for the cameras. The station's own MJPEG stream remains available as an option (Settings → Connections & access → Live stream source); it is now opened with the protocol and port the station reports for it instead of those of the Web API.

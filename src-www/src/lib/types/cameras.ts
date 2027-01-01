@@ -45,8 +45,9 @@ export interface SurveillanceConfig {
   resetDeviceId?: boolean;
   verifySsl: boolean;
   pollSeconds: number;
-  /** Width (pixels) and frame rate of the live streams (RTSP converted to MJPEG by ffmpeg on the server). */
-  streamSource: 'rtsp' | 'mjpeg';
+  streamSource: 'rtsp' | 'mjpeg' | 'video';
+  videoFallback: 'snapshot' | 'rtsp' | 'none';
+  /** Width and frame rate of RTSP converted to MJPEG by ffmpeg. */
   streamWidth: number;
   streamFps: number;
   motionCooldownSeconds: number;

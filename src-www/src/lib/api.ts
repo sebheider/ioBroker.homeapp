@@ -397,6 +397,8 @@ export const snapshotPath = (id: string, quality: SnapshotQuality = 'balanced') 
   `${appPath(`/api/cameras/${encodeURIComponent(id)}/snapshot`)}?q=${quality}`;
 /** URL of the MJPEG live stream of a camera. */
 export const streamUrl = (id: string) => appPath(`/api/cameras/${encodeURIComponent(id)}/stream`);
+/** Authenticated relay of the Surveillance Station's native video. */
+export const videoUrl = (id: string) => appPath(`/api/cameras/${encodeURIComponent(id)}/video`);
 
 /** Webcam picture of the 3D printer without cache buster (the refreshing image adds one). */
 export const PRINTER_SNAPSHOT_URL = appPath('/api/printer/snapshot');

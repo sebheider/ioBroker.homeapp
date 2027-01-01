@@ -113,7 +113,11 @@ jobs:
         run: |
           flags=""
           case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Release $GITHUB_REF_NAME" --notes "" $flags
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Updating existing release $GITHUB_REF_NAME"
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Release $GITHUB_REF_NAME" --notes "" $flags
+          fi
 
       # the release gets the changelog entry as notes, the ioBroker repository file and the installable package
       # (the same files as on npm)
