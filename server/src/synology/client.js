@@ -42,6 +42,8 @@ const SNAPSHOT_CACHE_MS = 1200;
 const STALE_AFTER_MS = 5000;
 /** After an old picture the snapshots come from the RTSP stream this long, then the station is asked again. */
 const STALE_RECHECK_MS = 10 * 60 * 1000;
+/** After the RTSP stream gave no picture either (e.g. camera offline) the station's snapshot is used this long. */
+const LIVE_FALLBACK_PAUSE_MS = 2 * 60 * 1000;
 /** Picture width and frame rate of the live streams: defaults and allowed ranges. */
 const STREAM_WIDTH = { default: 1280, min: 320, max: 3840 };
 const STREAM_FPS = { default: 10, min: 1, max: 15 };
@@ -145,6 +147,8 @@ export class SurveillanceClient extends EventEmitter {
     this.snapshotHashes = new Map();
     /** Camera id -> time until which its snapshots come from the RTSP stream (the station repeats an old picture). */
     this.staleSnapshots = new Map();
+    /** @type {Map<string, number>} camera id → time until which no RTSP fallback is tried (it failed) */
+    this.liveFallbackPaused = new Map();
     /** @type {Map<string, FrameCamera>} camera id -> live pictures converted from RTSP (created on demand) */
     this.liveCameras = new Map();
     this.activeStreams = 0;
@@ -170,6 +174,7 @@ export class SurveillanceClient extends EventEmitter {
     this.snapshots.clear();
     this.snapshotHashes.clear();
     this.staleSnapshots.clear();
+    this.liveFallbackPaused.clear();
     if (!this.enabled) {
       return;
     }
@@ -333,6 +338,7 @@ export class SurveillanceClient extends EventEmitter {
         return await this.liveFrame(id);
       } catch {
         this.staleSnapshots.delete(id); // no RTSP picture either: back to the station
+        this.liveFallbackPaused.set(id, Date.now() + LIVE_FALLBACK_PAUSE_MS);
       }
     }
     const snapshot = await fetchSnapshot(session, id, level);
@@ -346,7 +352,7 @@ export class SurveillanceClient extends EventEmitter {
       this.snapshotHashes.set(key, { hash, since: Date.now() });
       return snapshot;
     }
-    if (Date.now() - seen.since < STALE_AFTER_MS) {
+    if (Date.now() - seen.since < STALE_AFTER_MS || Date.now() < (this.liveFallbackPaused.get(id) ?? 0)) {
       return snapshot;
     }
     try {
@@ -358,7 +364,10 @@ export class SurveillanceClient extends EventEmitter {
       this.snapshotHashes.delete(key);
       return frame;
     } catch {
-      return snapshot; // e.g. camera offline: the station's picture is all there is
+      // e.g. camera offline: the station's picture is all there is; not waiting on the stream for a while
+      // also lets the idle stop end ffmpeg and its retries
+      this.liveFallbackPaused.set(id, Date.now() + LIVE_FALLBACK_PAUSE_MS);
+      return snapshot;
     }
   }
 

@@ -446,3 +446,24 @@ test('SurveillanceClient: a snapshot the station keeps repeating is taken from t
   assert.deepEqual((await next).body, FRAME);
   assert.equal(dsm.snapshots.length, requests, 'the station is not asked while it repeats its picture');
 });
+
+test('SurveillanceClient: without an RTSP picture the station snapshot is used without waiting on the stream again', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  let liveViews = 0;
+  const liveView = () => (liveViews++, { success: false, error: { code: 105 } });
+  const dsm = await fakeDsm(t, () => ({ success: true, data: { sid: 'S1' } }), { snapshot: () => 'old picture', liveView });
+  const ffmpeg = fakeFfmpeg();
+  const client = new SurveillanceClient({ spawn: ffmpeg.spawn });
+  t.after(() => client.stop());
+  client.configure(dsm.cfg);
+  await once(client, 'status');
+  await client.snapshot('3', 'high');
+  t.mock.timers.tick(6000);
+  assert.equal(String((await client.snapshot('3', 'high')).body), 'old picture', 'the failed fallback returns the station picture');
+  const tried = liveViews;
+  assert.ok(tried > 0);
+  t.mock.timers.tick(2000);
+  assert.equal(String((await client.snapshot('3', 'high')).body), 'old picture');
+  assert.equal(liveViews, tried, 'the stream is not tried again right away');
+  assert.equal(ffmpeg.runs.length, 0);
+});
