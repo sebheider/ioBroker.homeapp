@@ -250,6 +250,8 @@ Bedienen darf jeder am web-Adapter angemeldete Benutzer, der Datenpunkte schreib
 
 Die Synology Surveillance Station richtest du im selben Bereich ein (Host, Port, Konto, Zwei-Faktor-Code, Bewegungs-Webhooks). Kameras, Vorschauen und Einblendungen stellst du unter **Einstellungen → Kameras & Einblendungen** ein.
 
+Das Livebild liest den RTSP-Stream der Kamera und wandelt ihn mit ffmpeg in MJPEG um; ffmpeg muss daher dort installiert sein, wo ioBroker läuft (zum Beispiel im Docker-Container), und das Konto braucht das Recht zur Live-Ansicht der Kameras (sonst meldet das Livebild fehlende Rechte). Breite und Bildrate des Livebilds stellst du im selben Bereich ein (Standard 1280 px, 10 Bilder pro Sekunde); jede Kamera nutzt einen ffmpeg-Prozess, unabhängig von der Zahl der Betrachter. Alternativ lässt sich die **Quelle des Livebilds** auf den MJPEG-Stream der Surveillance Station stellen: Er braucht kein ffmpeg, antwortet aber auf vielen Stationen nicht (vor allem bei H.265-Kameras); Breite und Bildrate gelten für ihn nicht.
+
 ### Frigate
 
 Ein [Frigate](https://frigate.video)-NVR wird im selben Bereich eingetragen: Host und Port (5000 im lokalen Netz ohne Anmeldung, 8971 mit Benutzer und Passwort über HTTPS). HomeApp liest die Kameraliste aus Frigate, holt die Standbilder (`/api/<Kamera>/latest.jpg`) und zeigt in der Großansicht und in der Einblendung das MJPEG-Livebild, das Frigate in der Auflösung der Erkennung liefert. Die Kameras erscheinen neben denen der Surveillance Station; ihre ID beginnt mit `frigate-`.

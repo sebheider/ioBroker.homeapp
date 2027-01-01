@@ -132,6 +132,13 @@ git push origin main v1.0.1 # the command prints the exact line
 	### **WORK IN PROGRESS**
 -->
 
+### 1.8.2 (2027-01-01)
+
+#### Fixed
+
+- **Surveillance Station live view did not run smoothly or not at all.** The MJPEG address of the live view (`mjpegHttpPath`) often does not answer (for example with H.265 cameras). The live view now reads the camera's RTSP stream (`rtspPath` of GetLiveViewPath, with a new stream key for every start) over TCP with ffmpeg and converts it to MJPEG (1280 px wide, 10 frames per second, no audio; adjustable under Settings → Connections & access). All viewers of a camera share one ffmpeg process, which ends shortly after the last viewer leaves; stream keys are not logged. ffmpeg must be installed where ioBroker runs, and the account needs the live view privilege for the cameras. The station's own MJPEG stream remains available as an option (Settings → Connections & access → Live stream source); it is now opened with the protocol and port the station reports for it instead of those of the Web API.
+- **Surveillance Station snapshots showed an old picture.** Some stations keep returning the same snapshot. If the same picture comes back for 5 seconds, snapshots of that camera are taken from the RTSP stream for the next 10 minutes. Snapshot responses are also marked as not cacheable for browsers and proxies.
+
 Older changes are in [CHANGELOG_OLD.md](CHANGELOG_OLD.md).
 
 ### 1.8.1 (2026-12-21)

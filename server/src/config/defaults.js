@@ -133,6 +133,9 @@ export const defaults = () => ({
     deviceId: '', // device token issued by DSM after a successful 2-factor login
     verifySsl: false,
     pollSeconds: 5,
+    streamSource: 'rtsp', // live streams: 'rtsp' (converted by ffmpeg) or 'mjpeg' (the station's own MJPEG stream)
+    streamWidth: 1280, // live streams: RTSP converted by ffmpeg to MJPEG of this width (pixels) …
+    streamFps: 10, // … and frame rate, see synology/client.js
     motionCooldownSeconds: 60,
     eventReasons: '2,3,9', // event "reason" codes that count as normal motion (2 motion, 3 alarm, 9 action rule)
     peopleReasons: '7', // reason codes that count as advanced detection / people (7 analytics)

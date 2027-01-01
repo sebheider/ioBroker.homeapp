@@ -5,7 +5,9 @@
  *
  *   GET /api/cameras               cameras as shown in the app (see cameras.js)
  *   GET /api/cameras/:id/snapshot  current picture; `?q=high|balanced|low` selects the stream profile
- *   GET /api/cameras/:id/stream    MJPEG live stream, shared by all viewers of a camera (see mjpeg.js)
+ *   GET /api/cameras/:id/stream    MJPEG live stream, shared by all viewers of a camera (see mjpeg.js); for
+ *                                  the Surveillance Station the RTSP stream converted by ffmpeg
+ *                                  (synology/client.js)
  */
 import { fail, sendError } from './respond.js';
 
@@ -28,7 +30,8 @@ export function registerCameraRoutes(app, { store, demo, surveillance, frigate =
 
   app.get('/api/cameras/:id/snapshot', async (req, res) => {
     const { id } = req.params;
-    res.set('Cache-Control', 'no-store');
+    // every request fetches a new picture: no browser, proxy or (kiosk) web view may keep one
+    res.set({ 'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0', Pragma: 'no-cache', Expires: '0' });
     try {
       if (store.isDemo) {
         const svg = demo.cameraSvg(id);

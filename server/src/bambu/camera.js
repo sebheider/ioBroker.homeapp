@@ -33,8 +33,9 @@ const FRAME_HEADER_BYTES = 16;
 const JPEG_IDLE_TIMEOUT_MS = 20000;
 /** Timeout of a request to an own camera address. */
 const URL_TIMEOUT_MS = 15000;
-/** Frame rate, picture quality (2 best … 31) and RTSP timeout (µs) of the ffmpeg conversion. */
+/** Frame rate, largest picture width, picture quality (2 best … 31) and RTSP timeout (µs) of the ffmpeg conversion. */
 const RTSP_FPS = 5;
+const RTSP_WIDTH = 1280;
 const RTSP_JPEG_QUALITY = 6;
 const RTSP_TIMEOUT_US = 10000000;
 /** Multipart boundary of ffmpeg's MJPEG output. */
@@ -160,14 +161,22 @@ export function jpegProducer({ host, accessCode, port = JPEG_PORT, connect = tls
   };
 }
 
+/** Errors of the printer camera (the defaults of {@link rtspProducer}). */
+const PRINTER_ERRORS = Object.freeze({
+  missing: () => new LocalizedError('printer.ffmpegMissing'),
+  rejected: () => new LocalizedError('printer.cameraAccessCodeRejected'),
+  failed: (message) => new LocalizedError('printer.cameraError', { message }),
+});
+
 /**
- * ffmpeg arguments that turn the RTSPS stream at `url` into MJPEG on stdout.
+ * ffmpeg arguments that turn the RTSP(S) stream at `url` into MJPEG on stdout (no audio, no files).
  *
- * @param {string} url RTSPS address including the access code
+ * @param {string} url RTSP(S) address including the credentials
  * @param {number} fps frame rate of the output
+ * @param {number} width largest width of the output (smaller pictures are not enlarged)
  * @returns {string[]} command line arguments
  */
-const ffmpegArgs = (url, fps) => [
+const ffmpegArgs = (url, fps, width) => [
   '-hide_banner',
   '-loglevel',
   'error',
@@ -180,7 +189,7 @@ const ffmpegArgs = (url, fps) => [
   url,
   '-an',
   '-vf',
-  `fps=${fps},scale='min(1280,iw)':-2`,
+  `fps=${fps},scale='min(${width},iw)':-2`,
   '-q:v',
   String(RTSP_JPEG_QUALITY),
   '-f',
@@ -191,7 +200,7 @@ const ffmpegArgs = (url, fps) => [
 ];
 
 /**
- * Last line of ffmpeg's error output with the credentials of RTSP addresses removed.
+ * Last line of ffmpeg's error output with the credentials of RTSP addresses and stream keys removed.
  *
  * @param {string} stderr collected error output of ffmpeg
  * @param {number|null} code exit code of the process
@@ -202,21 +211,26 @@ const ffmpegError = (stderr, code) =>
     .trim()
     .split('\n')
     .pop()
-    ?.replace(/rtsps?:\/\/[^@\s]*@/gi, 'rtsps://') || `ffmpeg exited (${code})`;
+    ?.replace(/rtsps?:\/\/[^@\s]*@/gi, 'rtsps://')
+    .replace(/(stmkey=)[^&\s"']*/gi, '$1***') || `ffmpeg exited (${code})`;
 
 /**
- * Producer that converts the RTSPS stream (X1 / H2 / P2 series) with ffmpeg to JPEG pictures.
+ * Producer that converts an RTSP(S) stream with ffmpeg to JPEG pictures: the camera of the X1 / H2 / P2
+ * series and the live streams of the Surveillance Station (synology/client.js). ffmpeg is started with
+ * separate arguments (no shell) and killed by `close()`.
  *
- * @param {{url: string, fps?: number, spawn?: typeof spawnProcess}} opts `url` includes the access code;
- *   `spawn` replaces the child process in tests
+ * @param {{url: string, fps?: number, width?: number, errors?: typeof PRINTER_ERRORS,
+ *   spawn?: typeof spawnProcess}} opts `url` includes the credentials; `width`: largest picture width;
+ *   `errors`: the errors reported when ffmpeg is missing, the camera refused the login or the conversion
+ *   failed; `spawn` replaces the child process in tests
  */
-export function rtspProducer({ url, fps = RTSP_FPS, spawn = spawnProcess }) {
+export function rtspProducer({ url, fps = RTSP_FPS, width = RTSP_WIDTH, errors = PRINTER_ERRORS, spawn = spawnProcess }) {
   return (onFrame, onEnd) => {
     let stderr = '';
     let error = null;
     let proc;
     try {
-      proc = spawn('ffmpeg', ffmpegArgs(url, fps), { stdio: ['ignore', 'pipe', 'pipe'] });
+      proc = spawn('ffmpeg', ffmpegArgs(url, fps, width), { stdio: ['ignore', 'pipe', 'pipe'] });
     } catch (err) {
       onEnd(err);
       return { close() {} };
@@ -225,15 +239,12 @@ export function rtspProducer({ url, fps = RTSP_FPS, spawn = spawnProcess }) {
     proc.stdout.on('data', (chunk) => parser.push(chunk));
     proc.stderr.on('data', (chunk) => (stderr = (stderr + chunk).slice(-FFMPEG_STDERR_CHARS)));
     proc.on('error', (err) => {
-      error = err.code === 'ENOENT' ? new LocalizedError('printer.ffmpegMissing') : err;
+      error = err.code === 'ENOENT' ? errors.missing() : err;
     });
     proc.on('close', (code) => {
       const message = ffmpegError(stderr, code);
       const refused = /401|unauthori/i.test(message);
-      onEnd(
-        error ??
-          (refused ? new LocalizedError('printer.cameraAccessCodeRejected') : new LocalizedError('printer.cameraError', { message })),
-      );
+      onEnd(error ?? (refused ? errors.rejected() : errors.failed(message)));
     });
     return { close: () => proc.kill('SIGKILL') };
   };
