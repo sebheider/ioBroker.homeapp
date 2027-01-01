@@ -84,6 +84,12 @@ export function ConnectionTab({ draft, setDraft, webhookToken, only }: TabProps 
             <Field label={t('settings.connection.eventPollingIntervalSeconds')}>
               <NumInput value={ss.pollSeconds} onChange={(v) => setSs({ pollSeconds: v ?? 5 })} />
             </Field>
+            <Field label={t('settings.connection.liveStreamWidth')} hint={t('settings.connection.liveStreamWidthHint')}>
+              <NumInput value={ss.streamWidth} onChange={(v) => setSs({ streamWidth: v ?? 1280 })} />
+            </Field>
+            <Field label={t('settings.connection.liveStreamFps')} hint={t('settings.connection.liveStreamFpsHint')}>
+              <NumInput value={ss.streamFps} onChange={(v) => setSs({ streamFps: v ?? 10 })} />
+            </Field>
             <Field label={t('settings.connection.twoFactorCodeRequiredOnce')} hint={t('settings.connection.forAccountsWithTwoFactor')}>
               <input
                 className="field tabular-nums tracking-widest"

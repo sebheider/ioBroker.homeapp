@@ -3,8 +3,11 @@
  * developer guide):
  *   - SYNO.SurveillanceStation.Camera  List             camera list
  *                                      GetSnapshot      JPEG snapshot (version 9: parameter `id`, older: `cameraId`)
- *                                      GetLiveViewPath  URL of the MJPEG stream (contains a stream key)
- *   - SYNO.SurveillanceStation.VideoStreaming  Stream (format=mjpeg), fallback for the live view
+ *                                      GetLiveViewPath  addresses of the live view; the app uses `rtspPath`
+ *                                                       (contains a stream key), converted to MJPEG by ffmpeg
+ *
+ * The `mjpegHttpPath` of GetLiveViewPath and VideoStreaming.Stream are not used: on current stations they
+ * often answer with neither headers nor pictures (H.265 cameras, see synology/client.js).
  *
  * Stateless functions on a {@link DsmSession}; caching, limits and status live in the client (client.js).
  */
@@ -27,11 +30,6 @@ const PROFILE_TYPES = Object.freeze({ high: 0, balanced: 1, low: 2 });
  * @returns {'high'|'balanced'|'low'}
  */
 export const snapshotQuality = (quality) => (Object.hasOwn(PROFILE_TYPES, String(quality)) ? String(quality) : 'balanced');
-
-/** Query of the documented direct MJPEG URL, used when the station does not report a live view path. */
-const DIRECT_STREAM = { api: 'SYNO.SurveillanceStation.VideoStreaming', version: 1, method: 'Stream', format: 'mjpeg' };
-/** Socket idle time of a live stream before it counts as broken. */
-const STREAM_TIMEOUT_MS = 15000;
 
 /**
  * Normalizes the answer of Camera.List. Surveillance Station versions wrap the list slightly differently,
@@ -106,53 +104,65 @@ export function fetchSnapshot(session, id, quality) {
   );
 }
 
+/** Host names in an RTSP address that only make sense on the NAS itself; they are replaced by the configured host. */
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '[::1]', '[::]']);
+
 /**
- * Path and query (with stream key) of the MJPEG live view, or null if the station does not tell it.
+ * Checks the `rtspPath` of a live view path and makes it reachable from the app.
  *
- * @param {DsmSession} session connection to the station
- * @param {string} id camera id
+ * @param {unknown} raw `rtspPath` reported by the station, e.g. `rtsp://<user>:<stream key>@<nas>:554/Sms=24.unicast`
+ * @param {string} host configured host of the station
+ * @returns {string} the RTSP address (unchanged unless it names the NAS as localhost)
+ * @throws {LocalizedError} when the station reports no usable RTSP address
  */
-async function liveViewPath(session, id) {
+export function rtspAddress(raw, host) {
+  let url;
   try {
-    const data = await session.call(CAMERA_API, 'GetLiveViewPath', { idList: id }, CAMERA_API_VERSION);
-    const raw = (Array.isArray(data) ? data : data?.data || [])[0]?.mjpegHttpPath;
-    if (!raw) {
-      return null;
-    }
-    const url = new URL(raw);
-    return url.pathname + url.search;
+    url = new URL(String(raw ?? ''));
   } catch {
-    return null; // the documented direct URL is used instead
+    throw new LocalizedError('synology.rtspPathMissing');
   }
+  if (!/^rtsps?:$/.test(url.protocol) || !url.hostname) {
+    throw new LocalizedError('synology.rtspPathMissing');
+  }
+  if (!LOCAL_HOSTS.has(url.hostname)) {
+    return String(raw); // as reported: re-encoding could change the stream key
+  }
+  url.hostname = host;
+  return url.href;
 }
 
 /**
- * Opens the MJPEG live stream of a camera.
+ * RTSP address of the live view of a camera (GetLiveViewPath → `rtspPath`). It contains a stream key that
+ * the station issues anew, so it is requested for every stream start and never stored or logged.
  *
  * @param {DsmSession} session
  * @param {string} id camera id
- * @returns {Promise<import('node:http').IncomingMessage>} the upstream response (multipart content type)
- * @throws {LocalizedError} when the station delivers no MJPEG stream
+ * @returns {Promise<string>} the RTSP address including the stream key
+ * @throws {LocalizedError} when the account lacks the live view privilege (code 105) or the station reports
+ *   no RTSP address
  */
-export async function openLiveStream(session, id) {
-  // the direct URL needs a session id even when the live view path cannot be read
-  if (!session.sid) {
-    await session.login();
-  }
-  const path = await liveViewPath(session, id);
-  const url = new URL(session.origin + (path || '/webapi/entry.cgi'));
-  if (!path) {
-    for (const [key, value] of Object.entries({ ...DIRECT_STREAM, cameraId: id })) {
-      url.searchParams.set(key, value);
-    }
-  }
-  if (!url.searchParams.has('_sid')) {
-    url.searchParams.set('_sid', session.sid);
-  }
-  const res = await session.open(url.pathname + url.search, {}, { timeout: STREAM_TIMEOUT_MS });
-  if (res.statusCode !== 200 || !(res.headers['content-type'] || '').includes('multipart')) {
-    res.resume();
-    throw new LocalizedError('synology.streamUnavailable');
-  }
-  return res;
+export function fetchRtspUrl(session, id) {
+  return session.withSession(
+    async () => {
+      const api = session.api(CAMERA_API);
+      const res = await session.json(api.path, {
+        api: CAMERA_API,
+        method: 'GetLiveViewPath',
+        version: Math.min(api.max, CAMERA_API_VERSION),
+        idList: id,
+        _sid: session.sid,
+      });
+      if (!res.success) {
+        return { code: res.error?.code };
+      }
+      const list = Array.isArray(res.data) ? res.data : res.data?.data || [];
+      const entry = list.find((item) => String(item?.id) === String(id)) ?? list[0];
+      return { ok: rtspAddress(entry?.rtspPath, session.cfg.host) };
+    },
+    (code) =>
+      code === 105
+        ? new LocalizedError('synology.liveViewDenied')
+        : new LocalizedError('synology.requestFailed', { request: `${CAMERA_API}.GetLiveViewPath`, code }),
+  );
 }

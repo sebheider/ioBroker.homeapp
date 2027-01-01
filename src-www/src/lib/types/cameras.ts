@@ -45,6 +45,9 @@ export interface SurveillanceConfig {
   resetDeviceId?: boolean;
   verifySsl: boolean;
   pollSeconds: number;
+  /** Width (pixels) and frame rate of the live streams (RTSP converted to MJPEG by ffmpeg on the server). */
+  streamWidth: number;
+  streamFps: number;
   motionCooldownSeconds: number;
   eventReasons: string;
   /** Reason codes that count as advanced detection (people). */
