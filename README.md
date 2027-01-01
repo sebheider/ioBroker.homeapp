@@ -132,7 +132,7 @@ git push origin main v1.0.1 # the command prints the exact line
 	### **WORK IN PROGRESS**
 -->
 
-### **WORK IN PROGRESS**
+### 1.8.2 (2027-01-01)
 
 #### Fixed
 

@@ -1,6 +1,6 @@
 {
   "name": "iobroker.homeapp",
-  "version": "1.8.1",
+  "version": "1.8.2",
   "description": "Integrated smart-home app served as an ioBroker.web extension",
   "main": "main.js",
   "type": "commonjs",
